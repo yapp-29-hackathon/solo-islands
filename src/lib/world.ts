@@ -1,0 +1,301 @@
+"use client";
+
+import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
+
+export type Resident = {
+  id: string;
+  island_id: string;
+  nickname: string;
+  reason: string | null;
+  comment: string | null;
+  flagged: boolean;
+  created_at: string;
+};
+
+export type ChatMessage = {
+  id: string;
+  room: string;
+  resident_id: string | null;
+  nickname: string;
+  island_id: string | null;
+  body: string;
+  created_at: string;
+};
+
+export type PresenceUser = {
+  key: string;
+  nickname: string;
+  islandId: string | null;
+  room: string | null;
+};
+
+export type MovePayload = {
+  key: string;
+  room: string;
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  moving: boolean;
+  nickname: string;
+  islandId: string | null;
+};
+
+export type WorldHandlers = {
+  onResident: (r: Resident) => void;
+  onMessage: (m: ChatMessage) => void;
+  onPresence: (users: PresenceUser[]) => void;
+  onMove: (m: MovePayload) => void;
+};
+
+export interface World {
+  mode: "supabase" | "local";
+  /** 최근 주민(사연 표시용) */
+  loadResidents(): Promise<Resident[]>;
+  /** 섬별 주민 수 */
+  loadCounts(): Promise<Record<string, number>>;
+  /** DB에 남기지 않고 지금 접속한 사람에게만 보내는 말 (노엘) */
+  say(m: ChatMessage): void;
+  addResident(r: Omit<Resident, "id" | "created_at">): Promise<Resident>;
+  loadMessages(room: string): Promise<ChatMessage[]>;
+  sendMessage(m: Omit<ChatMessage, "id" | "created_at">): Promise<ChatMessage>;
+  connect(me: PresenceUser, handlers: WorldHandlers): () => void;
+  updatePresence(me: PresenceUser): void;
+  sendMove(m: MovePayload): void;
+}
+
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+function uid() {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+/* ---------------- Supabase ---------------- */
+
+function supabaseWorld(): World {
+  const sb = createClient(SUPABASE_URL!, SUPABASE_KEY!, {
+    realtime: { params: { eventsPerSecond: 20 } },
+  });
+  let channel: RealtimeChannel | null = null;
+  let meRef: PresenceUser | null = null;
+
+  return {
+    mode: "supabase",
+    async loadCounts() {
+      const { data, error } = await sb.from("island_counts").select("*");
+      if (error) throw error;
+      const out: Record<string, number> = {};
+      for (const row of (data ?? []) as { island_id: string; population: number }[]) out[row.island_id] = row.population;
+      return out;
+    },
+    say(m) {
+      channel?.send({ type: "broadcast", event: "message", payload: m });
+    },
+    async loadResidents() {
+      const { data, error } = await sb
+        .from("residents")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return (data ?? []) as Resident[];
+    },
+    async addResident(r) {
+      const { data, error } = await sb.from("residents").insert(r).select().single();
+      if (error) throw error;
+      const saved = data as Resident;
+      channel?.send({ type: "broadcast", event: "resident", payload: saved });
+      return saved;
+    },
+    async loadMessages(room) {
+      const { data, error } = await sb
+        .from("messages")
+        .select("*")
+        .eq("room", room)
+        .order("created_at", { ascending: false })
+        .limit(60);
+      if (error) throw error;
+      return ((data ?? []) as ChatMessage[]).map((m) => ({ ...m, id: String(m.id) })).reverse();
+    },
+    async sendMessage(m) {
+      const { data, error } = await sb.from("messages").insert(m).select().single();
+      if (error) throw error;
+      const saved = { ...(data as ChatMessage), id: String((data as ChatMessage).id) };
+      channel?.send({ type: "broadcast", event: "message", payload: saved });
+      return saved;
+    },
+    connect(me, handlers) {
+      meRef = me;
+      const ch = sb.channel("world", {
+        config: { presence: { key: me.key }, broadcast: { self: false } },
+      });
+      channel = ch;
+      ch
+        .on("broadcast", { event: "resident" }, ({ payload }) =>
+          handlers.onResident(payload as Resident),
+        )
+        .on("broadcast", { event: "message" }, ({ payload }) =>
+          handlers.onMessage(payload as ChatMessage),
+        )
+        .on("broadcast", { event: "move" }, ({ payload }) => handlers.onMove(payload as MovePayload))
+        .on("presence", { event: "sync" }, () => {
+          const state = ch.presenceState<PresenceUser>();
+          const users: PresenceUser[] = Object.values(state)
+            .map((metas) => metas[metas.length - 1])
+            .filter(Boolean)
+            .map((m) => ({
+              key: m.key,
+              nickname: m.nickname,
+              islandId: m.islandId,
+              room: m.room,
+            }));
+          handlers.onPresence(users);
+        })
+        .subscribe(async (status) => {
+          // 다시 연결됐을 때도 가장 최근 상태(방·닉네임)를 알린다
+          if (status === "SUBSCRIBED" && meRef) await ch.track(meRef);
+        });
+      return () => {
+        if (channel === ch) channel = null;
+        void sb.removeChannel(ch);
+      };
+    },
+    updatePresence(me) {
+      meRef = me;
+      if (channel?.state === "joined") void channel.track(me);
+    },
+    sendMove(m) {
+      channel?.send({ type: "broadcast", event: "move", payload: m });
+    },
+  };
+}
+
+/* ---------------- 로컬(탭끼리) 모드: Supabase 설정 전 개발·시연용 ---------------- */
+
+function localWorld(): World {
+  const RES_KEY = "solo.local.residents";
+  const MSG_KEY = "solo.local.messages";
+  const bc = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("solo-world") : null;
+  const peers = new Map<string, PresenceUser & { ts: number }>();
+  let meRef: PresenceUser | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  const read = <T,>(k: string): T[] => {
+    try {
+      return JSON.parse(localStorage.getItem(k) ?? "[]") as T[];
+    } catch {
+      return [];
+    }
+  };
+  const write = (k: string, v: unknown) => localStorage.setItem(k, JSON.stringify(v));
+
+  return {
+    mode: "local",
+    async loadResidents() {
+      return read<Resident>(RES_KEY).slice(0, 200);
+    },
+    async loadCounts() {
+      const out: Record<string, number> = {};
+      for (const r of read<Resident>(RES_KEY)) out[r.island_id] = (out[r.island_id] ?? 0) + 1;
+      return out;
+    },
+    say(m) {
+      bc?.postMessage({ type: "message", payload: m });
+    },
+    async addResident(r) {
+      const saved: Resident = { ...r, id: uid(), created_at: new Date().toISOString() };
+      write(RES_KEY, [saved, ...read<Resident>(RES_KEY)]);
+      bc?.postMessage({ type: "resident", payload: saved });
+      return saved;
+    },
+    async loadMessages(room) {
+      return read<ChatMessage>(MSG_KEY).filter((m) => m.room === room).slice(-60);
+    },
+    async sendMessage(m) {
+      const saved: ChatMessage = { ...m, id: uid(), created_at: new Date().toISOString() };
+      write(MSG_KEY, [...read<ChatMessage>(MSG_KEY), saved].slice(-500));
+      bc?.postMessage({ type: "message", payload: saved });
+      return saved;
+    },
+    connect(me, handlers) {
+      meRef = me;
+      const emitPresence = () => {
+        const now = Date.now();
+        for (const [k, v] of peers) if (now - v.ts > 8000) peers.delete(k);
+        handlers.onPresence([meRef!, ...[...peers.values()].filter((p) => p.key !== meRef!.key)]);
+      };
+      if (bc) {
+        bc.onmessage = (ev) => {
+          const { type, payload } = ev.data ?? {};
+          if (type === "resident") handlers.onResident(payload);
+          if (type === "message") handlers.onMessage(payload);
+          if (type === "move") handlers.onMove(payload);
+          if (type === "presence") {
+            peers.set(payload.key, { ...payload, ts: Date.now() });
+            emitPresence();
+          }
+        };
+      }
+      const beat = () => {
+        bc?.postMessage({ type: "presence", payload: meRef });
+        emitPresence();
+      };
+      beat();
+      timer = setInterval(beat, 3000);
+      return () => {
+        if (timer) clearInterval(timer);
+        if (bc) bc.onmessage = null;
+      };
+    },
+    updatePresence(me) {
+      meRef = me;
+      bc?.postMessage({ type: "presence", payload: me });
+    },
+    sendMove(m) {
+      bc?.postMessage({ type: "move", payload: m });
+    },
+  };
+}
+
+let world: World | null = null;
+export function getWorld(): World {
+  if (!world) world = SUPABASE_URL && SUPABASE_KEY ? supabaseWorld() : localWorld();
+  return world;
+}
+
+/* ---------------- 공용 도우미 ---------------- */
+
+const ADJ = ["반짝이는", "꽁꽁 언", "포근한", "졸린", "수줍은", "용감한", "말랑한", "빛나는", "외로운", "씩씩한", "느긋한", "따끈한"];
+const NOUN = ["루돌프", "눈사람", "펭귄", "북극곰", "진저쿠키", "양말", "썰매", "트리", "종소리", "산타", "눈송이", "호빵"];
+
+export function randomNickname() {
+  const a = ADJ[Math.floor(Math.random() * ADJ.length)];
+  const n = NOUN[Math.floor(Math.random() * NOUN.length)];
+  return `${a} ${n}${Math.floor(Math.random() * 90 + 10)}`;
+}
+
+const BAD = /(시발|씨발|ㅅㅂ|ㅆㅂ|병신|ㅂㅅ|좆|존나|개새|새끼|꺼져|닥쳐|미친년|미친놈|fuck|shit)/gi;
+export function cleanText(s: string) {
+  return s.replace(BAD, (m) => "*".repeat(m.length));
+}
+
+/** 이모지를 중간에서 자르지 않고 글자 수로 자르기 */
+export function clip(s: string, n: number) {
+  return Array.from(s).slice(0, n).join("");
+}
+
+export function newId() {
+  return uid();
+}
+
+export function getSessionKey() {
+  const k = "solo.sessionKey";
+  let v = sessionStorage.getItem(k);
+  if (!v) {
+    v = uid();
+    sessionStorage.setItem(k, v);
+  }
+  return v;
+}

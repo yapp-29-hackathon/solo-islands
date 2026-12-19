@@ -1,0 +1,687 @@
+"use client";
+/* eslint-disable react-hooks/refs, react-hooks/purity, react-hooks/immutability, react-hooks/set-state-in-effect, @next/next/no-img-element -- 게임 루프가 ref로 매 프레임 위치를 읽고, 브라우저 전용 상태를 마운트 뒤에 채움 */
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CHRISTMAS_ID, GROUPS, ISLANDS, ISLAND_BY_ID, SOLO_ISLANDS, islandColor } from "@/lib/islands";
+import {
+  cleanText,
+  clip,
+  newId,
+  getSessionKey,
+  getWorld,
+  randomNickname,
+  type ChatMessage,
+  type MovePayload,
+  type PresenceUser,
+  type Resident,
+} from "@/lib/world";
+import type { IslandStat } from "./GlobeView";
+import IslandScene from "./IslandScene";
+
+const GlobeView = dynamic(() => import("./GlobeView"), { ssr: false });
+
+type Me = {
+  residentId: string;
+  islandId: string;
+  nickname: string;
+  comment: string;
+  reason: string;
+  no: number;
+  issuedAt: string;
+};
+
+type Phase = "intro" | "loading" | "card" | "map";
+const ME_KEY = "solo.me.v1";
+const NOEL_NAME = "노엘";
+
+function NoelBox({ text, className = "" }: { text: string; className?: string }) {
+  const [shown, setShown] = useState("");
+  useEffect(() => {
+    setShown("");
+    let i = 0;
+    const t = setInterval(() => {
+      i++;
+      setShown(text.slice(0, i));
+      if (i >= text.length) clearInterval(t);
+    }, 28);
+    return () => clearInterval(t);
+  }, [text]);
+  return (
+    <div className={`noel-box ${className}`}>
+      <div className="noel-face">🧝</div>
+      <div className="min-w-0 flex-1">
+        <div className="noel-name">NOEL</div>
+        <p className="noel-text">
+          {shown}
+          <span className="caret">▌</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const world = useMemo(() => (typeof window === "undefined" ? null : getWorld()), []);
+  const [phase, setPhase] = useState<Phase>("intro");
+  const [me, setMe] = useState<Me | null>(null);
+  const [residents, setResidents] = useState<Resident[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const seenResidents = useRef(new Set<string>());
+  const noelBusyRef = useRef(false);
+  const [presence, setPresence] = useState<PresenceUser[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [room, setRoom] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [noelBusy, setNoelBusy] = useState(false);
+  const sessionKey = useRef<string>("");
+  const roomRef = useRef<string | null>(null);
+  const moveBus = useRef<((m: MovePayload) => void) | null>(null);
+  roomRef.current = room;
+
+  // 저장된 주민증 불러오기 + 주민 목록
+  useEffect(() => {
+    setMounted(true);
+    if (!world) return;
+    sessionKey.current = getSessionKey();
+    try {
+      const saved = JSON.parse(localStorage.getItem(ME_KEY) ?? "null") as Me | null;
+      if (saved && ISLAND_BY_ID[saved.islandId] && saved.residentId && saved.nickname) {
+        setMe(saved);
+        setPhase("map");
+      } else if (saved) localStorage.removeItem(ME_KEY);
+    } catch {
+      localStorage.removeItem(ME_KEY);
+    }
+    Promise.all([world.loadResidents(), world.loadCounts()])
+      .then(([list, c]) => {
+        for (const r of list) seenResidents.current.add(r.id);
+        setResidents(list);
+        setCounts(c);
+      })
+      .catch(() => setError("섬 정보를 불러오지 못했어요. 새로고침해 주세요."));
+  }, [world]);
+
+  // 오류 안내는 잠깐만 보여 주기
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 4000);
+    return () => clearTimeout(t);
+  }, [error]);
+
+  const addResidentLocal = useCallback((r: Resident) => {
+    if (seenResidents.current.has(r.id)) return;
+    seenResidents.current.add(r.id);
+    setResidents((prev) => [r, ...prev].slice(0, 300));
+    setCounts((prev) => ({ ...prev, [r.island_id]: (prev[r.island_id] ?? 0) + 1 }));
+  }, []);
+
+  // 실시간 연결
+  useEffect(() => {
+    if (!world) return;
+    const off = world.connect(
+      { key: sessionKey.current || getSessionKey(), nickname: "구경꾼", islandId: null, room: null },
+      {
+        onResident: addResidentLocal,
+        onMessage: (m) => {
+          if (m.room !== roomRef.current) return;
+          setMessages((prev) => (prev.some((p) => p.id === m.id) ? prev : [...prev, m].slice(-200)));
+        },
+        onPresence: setPresence,
+        onMove: (m) => moveBus.current?.(m),
+      },
+    );
+    return off;
+  }, [world, addResidentLocal]);
+
+  useEffect(() => {
+    if (!world) return;
+    world.updatePresence({
+      key: sessionKey.current || getSessionKey(),
+      nickname: me?.nickname ?? "구경꾼",
+      islandId: me?.islandId ?? null,
+      room,
+    });
+  }, [world, me, room]);
+
+  // 방에 들어가면 지난 대화 불러오기
+  useEffect(() => {
+    if (!world || !room) return;
+    let alive = true;
+    setMessages([]);
+    world
+      .loadMessages(room)
+      .then((past) => {
+        if (!alive) return;
+        // 불러오는 사이 실시간으로 받은 말은 지우지 않고 뒤에 붙인다
+        setMessages((live) => {
+          const ids = new Set(past.map((m) => m.id));
+          return [...past, ...live.filter((m) => m.room === room && !ids.has(m.id))];
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [world, room]);
+
+  const stats = useMemo(() => {
+    const s: Record<string, IslandStat> = {};
+    for (const i of ISLANDS) s[i.id] = { population: 0, online: 0 };
+    let total = 0;
+    for (const [id, n] of Object.entries(counts)) {
+      if (s[id] && id !== CHRISTMAS_ID) s[id].population = n;
+      total += n;
+    }
+    s[CHRISTMAS_ID].population = total;
+    for (const u of presence) {
+      const where = u.room ?? u.islandId;
+      if (where && s[where]) s[where].online++;
+    }
+    return s;
+  }, [counts, presence]);
+
+  const onlineTotal = presence.length;
+  const population = stats[CHRISTMAS_ID].population;
+
+  const assign = useCallback(
+    async (chips: string[], text: string) => {
+      if (!world) return;
+      setError(null);
+      setPhase("loading");
+      try {
+        const res = await fetch("/api/assign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chips, text }),
+        });
+        const out = (await res.json()) as { islandId: string; comment: string; flagged: boolean };
+        if (!res.ok || !ISLAND_BY_ID[out.islandId]) throw new Error("assign failed");
+        const nickname = randomNickname();
+        const reason = text.trim() || chips.join(" · ");
+        const saved = await world.addResident({
+          island_id: out.islandId,
+          nickname,
+          reason: out.flagged ? null : clip(reason, 200) || null,
+          comment: clip(out.comment, 200),
+          flagged: out.flagged,
+        });
+        addResidentLocal(saved);
+        const no = (counts[out.islandId] ?? 0) + 1;
+        const mine: Me = {
+          residentId: saved.id,
+          islandId: out.islandId,
+          nickname,
+          comment: out.comment,
+          reason,
+          no,
+          issuedAt: new Date().toISOString(),
+        };
+        localStorage.setItem(ME_KEY, JSON.stringify(mine));
+        setMe(mine);
+        // 썰매 연출을 조금 보여 주기
+        await new Promise((r) => setTimeout(r, 900));
+        setPhase("card");
+      } catch {
+        setError("썰매가 눈에 빠졌어요. 다시 시도해 주세요.");
+        setPhase("intro");
+      }
+    },
+    [world, counts, addResidentLocal],
+  );
+
+  const enterRoom = (id: string) => {
+    setRoom(id);
+    setSelectedId(null);
+    setFocusId(id);
+  };
+
+  const send = async (body: string) => {
+    if (!world || !me || !room) return;
+    const text = clip(cleanText(body.trim()), 200);
+    if (!text) return;
+    let saved: ChatMessage;
+    try {
+      saved = await world.sendMessage({
+        room,
+        resident_id: me.residentId,
+        nickname: me.nickname,
+        island_id: me.islandId,
+        body: text,
+      });
+    } catch {
+      setError("메시지를 보내지 못했어요.");
+      return;
+    }
+    setMessages((prev) => (prev.some((p) => p.id === saved.id) ? prev : [...prev, saved]));
+
+    // 노엘을 부르면 AI가 대답한다 (실패해도 내 말은 이미 보내졌으니 조용히 넘어감)
+    if (!/노엘|noel/i.test(text) || noelBusyRef.current) return;
+    noelBusyRef.current = true;
+    setNoelBusy(true);
+    try {
+      const lines = [...messages.slice(-10), saved].map((m) => ({ nickname: m.nickname, body: m.body }));
+      const res = await fetch("/api/noel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room, lines }),
+      });
+      if (!res.ok) return;
+      const out = (await res.json()) as { reply?: string };
+      if (!out.reply) return;
+      const noel: ChatMessage = {
+        id: newId(),
+        room,
+        resident_id: null,
+        nickname: NOEL_NAME,
+        island_id: null,
+        body: clip(out.reply, 200),
+        created_at: new Date().toISOString(),
+      };
+      world.say(noel);
+      if (roomRef.current === noel.room) setMessages((prev) => [...prev, noel]);
+    } catch {
+    } finally {
+      noelBusyRef.current = false;
+      setNoelBusy(false);
+    }
+  };
+
+  const restart = () => {
+    localStorage.removeItem(ME_KEY);
+    setMe(null);
+    setRoom(null);
+    setSelectedId(null);
+    setPhase("intro");
+  };
+
+  if (!mounted) return <main className="h-dvh w-full bg-polar" />;
+
+  return (
+    <main className="relative h-dvh w-full overflow-hidden bg-polar text-white">
+      <Snow />
+      <div className="absolute inset-0">
+        <GlobeView
+          stats={stats}
+          myIslandId={me?.islandId ?? null}
+          selectedId={selectedId ?? room}
+          focusId={focusId}
+          autoRotate={!selectedId && !room && phase === "map"}
+          onSelect={(id) => {
+            if (phase !== "map") return;
+            setSelectedId(id);
+            setFocusId(id);
+          }}
+        />
+      </div>
+
+      {/* 상단 정보 */}
+      <header className="pointer-events-none absolute left-0 right-0 top-0 z-10 flex items-start justify-between gap-3 p-4 sm:p-6">
+        <div className="pointer-events-auto">
+          <h1 className="title text-xl sm:text-3xl">
+            🎄 크리스마스 <span className="text-sky-200">솔로 제도</span>
+          </h1>
+          <p className="mt-1 text-xs text-sky-100/80 sm:text-sm">
+            주민 {population}명 · 지금 {onlineTotal}명 접속 중
+          </p>
+          {me && (
+            <div className="lv-badge mt-2">
+              <span className="lv">LV.1</span> {me.nickname}
+              <span className="who">{ISLAND_BY_ID[me.islandId].name} 주민</span>
+            </div>
+          )}
+        </div>
+        {phase === "map" && (
+          <div className="pointer-events-auto flex flex-wrap justify-end gap-2">
+            <button className="hud-btn" onClick={() => enterRoom(CHRISTMAS_ID)}>
+              🎄 크리스마스섬
+            </button>
+            {me && (
+              <button className="hud-btn" onClick={() => enterRoom(me.islandId)}>
+                {ISLAND_BY_ID[me.islandId].emoji} 내 섬
+              </button>
+            )}
+            {me ? (
+              <button className="hud-btn" onClick={() => setPhase("card")}>
+                🪪 주민증
+              </button>
+            ) : (
+              <button className="hud-btn hud-primary" onClick={() => setPhase("intro")}>
+                입국 신청
+              </button>
+            )}
+          </div>
+        )}
+      </header>
+
+      {error && (
+        <div className="absolute left-1/2 top-20 z-40 -translate-x-1/2 bg-rose-500/90 px-4 py-2 text-sm shadow-lg">
+          {error}
+        </div>
+      )}
+
+      {phase === "intro" && (
+        <Intro
+          onSubmit={assign}
+          onBrowse={() => setPhase("map")}
+          population={population}
+        />
+      )}
+      {phase === "loading" && <Loading />}
+      {phase === "card" && me && (
+        <IdCard
+          me={me}
+          onGo={() => {
+            setPhase("map");
+            setFocusId(me.islandId);
+            setSelectedId(me.islandId);
+          }}
+          onRestart={restart}
+        />
+      )}
+
+      {phase === "map" && selectedId && !room && (
+        <IslandPanel
+          id={selectedId}
+          stat={stats[selectedId]}
+          residents={residents}
+          me={me}
+          onClose={() => setSelectedId(null)}
+          onEnter={() => enterRoom(selectedId)}
+          onApply={() => {
+            setSelectedId(null);
+            setPhase("intro");
+          }}
+        />
+      )}
+
+      {phase === "map" && room && world && (
+        <IslandScene
+          room={room}
+          sessionKey={sessionKey.current || getSessionKey()}
+          me={me ? { nickname: me.nickname, islandId: me.islandId, residentId: me.residentId } : null}
+          presence={presence}
+          messages={messages}
+          moveBus={moveBus}
+          noelName={NOEL_NAME}
+          noelBusy={noelBusy}
+          onSend={send}
+          sendMove={world.sendMove}
+          onSwitch={(id) => enterRoom(id)}
+          onExit={() => setRoom(null)}
+        />
+      )}
+
+      {world?.mode === "local" && (
+        <div className="absolute bottom-2 left-2 z-10 bg-black/40 px-2 py-1 text-[10px] text-white/60">
+          로컬 모드 (같은 브라우저 탭끼리만 연결)
+        </div>
+      )}
+    </main>
+  );
+}
+
+/* ---------------- 입국 신청 ---------------- */
+
+function Intro({
+  onSubmit,
+  onBrowse,
+  population,
+}: {
+  onSubmit: (chips: string[], text: string) => void;
+  onBrowse: () => void;
+  population: number;
+}) {
+  const [chips, setChips] = useState<string[]>([]);
+  const [text, setText] = useState("");
+  const toggle = (c: string) => setChips((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
+  const ready = chips.length > 0 || text.trim().length > 0;
+
+  return (
+    <div className="overlay">
+      <div className="card w-full max-w-xl">
+        <p className="text-xs font-semibold tracking-[0.2em] text-amber-300">입국 신청서</p>
+        <NoelBox
+          className="mt-3"
+          text="안녕, 나는 북극의 섬지기 노엘이야. 올해도 혼자인 이유를 들려주면, 같은 이유를 가진 솔로들의 섬으로 안내할게!"
+        />
+        <p className="mt-3 text-sm text-white/70">
+          지금까지 {population}명이 북극의 섬으로 떠났어요. 섬에 가면 같은 섬 사람들과 이야기할 수 있어요.
+        </p>
+
+        <div className="mt-5 flex flex-wrap gap-2">
+          {SOLO_ISLANDS.map((i) => (
+            <button
+              key={i.id}
+              type="button"
+              onClick={() => toggle(i.chip!)}
+              className={`chip ${chips.includes(i.chip!) ? "chip-on" : ""}`}
+            >
+              {i.chip}
+            </button>
+          ))}
+        </div>
+
+        <label className="mt-5 block text-sm font-semibold text-white/80">직접 쓰기 (선택)</label>
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value.slice(0, 200))}
+          placeholder="예) 회사-집-회사-집… 마지막 설렘이 언제였는지 기억이 안 나요"
+          rows={3}
+          className="mt-2 w-full resize-none border border-white/15 bg-white/10 p-3 text-base outline-none placeholder:text-white/40 focus:border-amber-300"
+        />
+        <div className="mt-1 text-right text-xs text-white/40">{text.length}/200</div>
+
+        <button disabled={!ready} onClick={() => onSubmit(chips, text)} className="primary-btn mt-4 w-full">
+          📮 사연 남기기
+        </button>
+        <button onClick={onBrowse} className="mt-3 w-full text-sm text-white/60 underline-offset-4 hover:underline">
+          먼저 지도만 구경할래요
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="overlay">
+      <div className="text-center">
+        <div className="sleigh text-6xl">🛷</div>
+        <p className="mt-4 text-lg font-bold">노엘이 사연을 읽는 중…</p>
+        <p className="mt-1 text-sm text-white/60">딱 맞는 섬을 찾고 있어요</p>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 주민증 ---------------- */
+
+function IdCard({ me, onGo, onRestart }: { me: Me; onGo: () => void; onRestart: () => void }) {
+  const island = ISLAND_BY_ID[me.islandId];
+  const color = islandColor(island);
+  const [copied, setCopied] = useState(false);
+  const date = new Date(me.issuedAt);
+  const share = async () => {
+    const text = `나는 크리스마스 솔로 제도의 ${island.name} ${island.emoji} 주민이 됐다. "${me.comment}" 너는 어느 섬이야?`;
+    const url = window.location.origin;
+    try {
+      if (navigator.share) await navigator.share({ title: "크리스마스 솔로 제도", text, url });
+      else {
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        setCopied(true);
+      }
+    } catch {}
+  };
+  return (
+    <div className="overlay">
+      <div className="w-full max-w-md">
+        <div className="idcard" style={{ ["--c" as string]: color }}>
+          <div className="flex items-center justify-between text-[11px] font-bold tracking-[0.2em] text-slate-500">
+            <span>CHRISTMAS SOLO ISLANDS</span>
+            <span>주민증</span>
+          </div>
+          <div className="mt-4 flex items-center gap-4">
+            <div className="flex h-20 w-20 items-center justify-center text-5xl" style={{ background: color }}>
+              {island.emoji}
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-slate-500">{GROUPS[island.group].name}</div>
+              <div className="text-3xl font-black text-slate-900">{island.name}</div>
+              <div className="mt-1 text-sm font-semibold text-slate-600">{me.nickname}</div>
+            </div>
+          </div>
+          <p className="mt-5 border-2 border-slate-300 bg-slate-100 p-3 text-[14px] leading-relaxed text-slate-700">
+            {me.reason ? `사연: ${me.reason}` : "사연: (비밀)"}
+          </p>
+          <div className="mt-4 flex justify-between text-[11px] text-slate-500">
+            <span>
+              주민번호 No.{String(me.no).padStart(4, "0")}
+            </span>
+            <span>
+              {date.getFullYear()}.{date.getMonth() + 1}.{date.getDate()} 북극 출입국관리소 발급
+            </span>
+          </div>
+        </div>
+        <NoelBox className="mt-4" text={me.comment} />
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button onClick={share} className="secondary-btn">
+            {copied ? "링크 복사됨!" : "📮 공유하기"}
+          </button>
+          <button onClick={onGo} className="primary-btn">
+            내 섬 보러 가기
+          </button>
+        </div>
+        <button onClick={onRestart} className="mt-3 w-full text-xs text-white/50 underline-offset-4 hover:underline">
+          다시 입국 심사 받기
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 섬 정보 ---------------- */
+
+function IslandPanel({
+  id,
+  stat,
+  residents,
+  me,
+  onClose,
+  onEnter,
+  onApply,
+}: {
+  id: string;
+  stat: IslandStat;
+  residents: Resident[];
+  me: Me | null;
+  onClose: () => void;
+  onEnter: () => void;
+  onApply: () => void;
+}) {
+  const island = ISLAND_BY_ID[id];
+  const isHub = id === CHRISTMAS_ID;
+  const canEnter = !!me && (isHub || me.islandId === id);
+  const stories = residents.filter((r) => (isHub || r.island_id === id) && r.reason && !r.flagged).slice(0, 4);
+  const color = islandColor(island);
+  return (
+    <div className="overlay overlay-light" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="card island-card w-full max-w-md" style={{ ["--c" as string]: color }}>
+        <button onClick={onClose} className="island-close" aria-label="닫기">
+          ×
+        </button>
+        <div className="island-hero">
+          <div className="island-hero-emoji">{island.emoji}</div>
+        </div>
+        <div className="mt-3 text-center">
+          <div className="text-xs font-bold" style={{ color }}>
+            {GROUPS[island.group].name}
+          </div>
+          <h3 className="title text-3xl">{island.name}</h3>
+          <p className="mt-2 text-sm text-white/80">{island.desc}</p>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2 text-center">
+          <div className="stat">
+            <div className="text-2xl font-bold">{stat.population}</div>
+            <div className="text-xs text-white/60">{isHub ? "전체 주민" : "주민"}</div>
+          </div>
+          <div className="stat">
+            <div className="text-2xl font-bold text-emerald-300">{stat.online}</div>
+            <div className="text-xs text-white/60">지금 여기 있는 사람</div>
+          </div>
+        </div>
+        {stories.length > 0 && (
+          <div className="mt-4">
+            <div className="text-xs font-bold text-amber-300">{isHub ? "최근 도착한 사연" : "이 섬 사람들의 사연"}</div>
+            <ul className="mt-2 space-y-1.5">
+              {stories.map((r) => (
+                <li key={r.id} className="story">
+                  {isHub && <span className="mr-1">{ISLAND_BY_ID[r.island_id]?.emoji}</span>}
+                  {r.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="mt-5">
+          {canEnter ? (
+            <button onClick={onEnter} className="primary-btn w-full">
+              🔥 대피소 입장하기
+            </button>
+          ) : me ? (
+            <p className="story text-center">
+              이 섬은 주민만 들어갈 수 있어요. 크리스마스섬에서는 누구나 만날 수 있어요!
+            </p>
+          ) : (
+            <button onClick={onApply} className="primary-btn w-full">
+              📮 사연 남기고 섬 배정받기
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 눈 ---------------- */
+
+function Snow() {
+  const flakes = useMemo(
+    () =>
+      Array.from({ length: 50 }, (_, i) => {
+        const r = (n: number) => {
+          const x = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453;
+          return x - Math.floor(x);
+        };
+        return {
+          left: `${r(1) * 100}%`,
+          size: 2 + r(2) * 4,
+          dur: 8 + r(3) * 12,
+          delay: -r(4) * 20,
+          opacity: 0.3 + r(5) * 0.6,
+        };
+      }),
+    [],
+  );
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[5] overflow-hidden">
+      {flakes.map((f, i) => (
+        <span
+          key={i}
+          className="flake"
+          style={{
+            left: f.left,
+            width: f.size,
+            height: f.size,
+            animationDuration: `${f.dur}s`,
+            animationDelay: `${f.delay}s`,
+            opacity: f.opacity,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
