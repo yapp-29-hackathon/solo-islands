@@ -1029,3 +1029,58 @@ input {
 .scene-top > .flex {
   flex-shrink: 0;
 }
+
+/* ---------------- 캐릭터 고르기 ---------------- */
+.look-picker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2100;
+  width: min(92vw, 24rem);
+  transform: translate(-50%, -50%);
+  border: 3px solid var(--gold);
+  background: rgba(11, 18, 48, 0.95);
+  box-shadow: 0 0 0 3px var(--ink);
+  padding: 0.9rem;
+  font-family: var(--pixel);
+  color: var(--ivory);
+}
+.look-title {
+  margin-bottom: 0.6rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+.look-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+.look-opt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(255, 244, 220, 0.25);
+  background: rgba(255, 244, 220, 0.08);
+  padding: 0.4rem 0.2rem;
+}
+.look-opt:hover,
+.look-opt:focus-visible,
+.look-opt.on {
+  border-color: var(--gold);
+  background: rgba(232, 185, 74, 0.2);
+}
+.look-opt img {
+  width: 3.4rem;
+  image-rendering: pixelated;
+}
+.look-actions {
+  margin-top: 0.7rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.look-note {
+  margin-top: 0.5rem;
+  font-size: 0.7rem;
+  opacity: 0.6;
+}

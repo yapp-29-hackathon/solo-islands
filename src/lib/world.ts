@@ -27,7 +27,14 @@ export type PresenceUser = {
   nickname: string;
   islandId: string | null;
   room: string | null;
+  /** 직접 고른 캐릭터 생김새 번호. 없으면 접속 키로 정해진 생김새 */
+  look?: number;
 };
+
+/** 다른 사람이 보낸 생김새 번호는 그대로 믿지 않고 정수 범위로 맞춘다 */
+export function cleanLook(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? Math.abs(Math.floor(v)) % 100000 : undefined;
+}
 
 export type MovePayload = {
   key: string;
@@ -150,6 +157,7 @@ function supabaseWorld(): World {
               nickname: m.nickname,
               islandId: m.islandId,
               room: m.room,
+              look: cleanLook(m.look),
             }));
           handlers.onPresence(users);
         })
@@ -239,7 +247,7 @@ function localWorld(): World {
           if (type === "message") handlers.onMessage(payload);
           if (type === "move") handlers.onMove(payload);
           if (type === "presence") {
-            peers.set(payload.key, { ...payload, ts: Date.now() });
+            peers.set(payload.key, { ...payload, look: cleanLook(payload.look), ts: Date.now() });
             emitPresence();
           }
         };

@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CHRISTMAS_ID, GROUPS, ISLANDS, ISLAND_BY_ID, SOLO_ISLANDS, islandColor } from "@/lib/islands";
 import {
+  cleanLook,
   cleanText,
   clip,
   newId,
@@ -38,6 +39,7 @@ type Phase = "intro" | "loading" | "card" | "map";
 const FLIGHT_MS = 2600;
 const ME_KEY = "solo.me.v1";
 const NOEL_NAME = "노엘";
+const LOOK_KEY = "solo-islands:look";
 
 function NoelBox({ text, className = "" }: { text: string; className?: string }) {
   const [shown, setShown] = useState("");
@@ -93,6 +95,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [noelBusy, setNoelBusy] = useState(false);
+  /** 직접 고른 캐릭터 생김새. null이면 접속 키로 정해진 기본 생김새 */
+  const [look, setLook] = useState<number | null>(null);
   const sessionKey = useRef<string>("");
   const roomRef = useRef<string | null>(null);
   const moveBus = useRef<((m: MovePayload) => void) | null>(null);
@@ -103,6 +107,8 @@ export default function App() {
     setMounted(true);
     if (!world) return;
     sessionKey.current = getSessionKey();
+    const savedLook = cleanLook(Number(localStorage.getItem(LOOK_KEY) ?? NaN));
+    if (savedLook !== undefined) setLook(savedLook);
     try {
       const saved = JSON.parse(localStorage.getItem(ME_KEY) ?? "null") as Me | null;
       if (saved && ISLAND_BY_ID[saved.islandId] && saved.residentId && saved.nickname) {
@@ -165,8 +171,9 @@ export default function App() {
       nickname: me?.nickname ?? "구경꾼",
       islandId: me?.islandId ?? null,
       room,
+      ...(look === null ? {} : { look }),
     });
-  }, [world, me, room]);
+  }, [world, me, room, look]);
 
   // 방에 들어가면 지난 대화 불러오기
   useEffect(() => {
@@ -287,7 +294,8 @@ export default function App() {
     setMessages((prev) => (prev.some((p) => p.id === saved.id) ? prev : [...prev, saved]));
 
     // 노엘을 부르면 AI가 대답한다 (실패해도 내 말은 이미 보내졌으니 조용히 넘어감)
-    if (!/노엘|noel/i.test(text) || noelBusyRef.current) return;
+    // 노엘은 크리스마스섬에만 있다
+    if (room !== CHRISTMAS_ID || !/노엘|noel/i.test(text) || noelBusyRef.current) return;
     noelBusyRef.current = true;
     setNoelBusy(true);
     try {
@@ -459,6 +467,11 @@ export default function App() {
           messages={messages}
           moveBus={moveBus}
           population={stats[room]?.population ?? 0}
+          look={look}
+          onLook={(seed) => {
+            setLook(seed);
+            localStorage.setItem(LOOK_KEY, String(seed));
+          }}
           noelName={NOEL_NAME}
           noelBusy={noelBusy}
           onSend={send}

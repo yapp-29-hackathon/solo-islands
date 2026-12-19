@@ -56,6 +56,9 @@ type Props = {
   onExit: () => void;
   /** 이 섬에 지금까지 온 주민 수 (크리스마스섬은 전체) */
   population: number;
+  /** 내가 고른 캐릭터 생김새 번호 (없으면 기본) */
+  look: number | null;
+  onLook: (seed: number) => void;
 };
 
 const BUBBLE_MS = 7000;
@@ -75,6 +78,8 @@ export default function IslandScene({
   onSwitch,
   onExit,
   population,
+  look,
+  onLook,
 }: Props) {
   const island = ISLAND_BY_ID[room];
   const isHub = room === CHRISTMAS_ID;
@@ -106,7 +111,11 @@ export default function IslandScene({
   const bubbles = useRef(new Map<string, Bubble>());
   const seenIds = useRef(new Set<string>());
   const enteredAt = useRef(0);
-  const noelPos = isHub ? { x: 0.61, y: 0.6 } : { x: 0.33, y: 0.57 };
+  const noelPos = { x: 0.61, y: 0.6 };
+  // 캐릭터 고르기: 후보 여덟 가지를 보여 주고, 마음에 드는 게 없으면 다시 뽑는다
+  const [picking, setPicking] = useState(false);
+  const [cands, setCands] = useState<number[]>([]);
+  const rollCands = () => setCands(Array.from({ length: 8 }, () => Math.floor(Math.random() * 100000)));
 
   // 방이 바뀌면 초기화
   useEffect(() => {
@@ -116,13 +125,14 @@ export default function IslandScene({
     seenIds.current.clear();
     meState.current = { ...spawnFor(sessionKey + room), dir: 1, moving: false };
     target.current = null;
-    bubbles.current.set(noelName, {
-      body: isHub
-        ? "크리스마스섬에 온 걸 환영해! 여긴 모든 섬 사람이 모이는 곳이야. 나를 부르려면 '노엘'이라고 말해 줘."
-        : `${island.name} 대피소에 온 걸 환영해! 같은 섬 친구들한테 인사해 봐. 나를 부르려면 '노엘'!`,
-      at: performance.now() + 1500,
-    });
-  }, [room, sessionKey, isHub, island.name, noelName]);
+    setPicking(false);
+    // 섬지기 노엘은 크리스마스섬에만 있다
+    if (isHub)
+      bubbles.current.set(noelName, {
+        body: "크리스마스섬에 온 걸 환영해! 여긴 모든 섬 사람이 모이는 곳이야. 나를 부르려면 '노엘'이라고 말해 줘.",
+        at: performance.now() + 1500,
+      });
+  }, [room, sessionKey, isHub, noelName]);
 
   // 다른 사람 이동 수신
   useEffect(() => {
@@ -295,10 +305,14 @@ export default function IslandScene({
     [presence, room, sessionKey],
   );
   const onlineCount = others.length + (me ? 1 : 0);
+  const mySeed = look ?? hash(sessionKey) % 9973;
+  const myColor = me ? islandColor(ISLAND_BY_ID[me.islandId]) : "#94a3b8";
 
-  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; mine?: boolean; noel?: boolean };
+  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; noel?: boolean };
   const actors: Actor[] = [
-    { key: "noel", ...noelPos, dir: -1, moving: false, nickname: noelName, color: "#c8402f", noel: true },
+    ...(isHub
+      ? [{ key: "noel", ...noelPos, dir: -1 as const, moving: false, nickname: noelName, color: "#c8402f", seed: 0, noel: true }]
+      : []),
     ...others.map((u) => {
       const r = remotes.current.get(u.key);
       const p = r ?? { ...spawnFor(u.key + room), dir: 1 as const, moving: false };
@@ -311,6 +325,7 @@ export default function IslandScene({
         moving: p.moving,
         nickname: u.nickname,
         color: isl ? islandColor(isl) : "#94a3b8",
+        seed: u.look ?? hash(u.key) % 9973,
       };
     }),
   ];
@@ -324,6 +339,7 @@ export default function IslandScene({
       moving: meState.current.moving,
       nickname: me.nickname,
       color: islandColor(isl),
+      seed: mySeed,
       mine: true,
     });
   }
@@ -480,7 +496,7 @@ export default function IslandScene({
               src={
                 a.noel
                   ? TEAM.keeper(idleFrame).src
-                  : TEAM.avatar(hash(a.key) % 9973, a.color, a.moving ? walkFrame : 0).src
+                  : TEAM.avatar(a.seed, a.color, a.moving ? walkFrame : 0).src
               }
               className={`sprite ${a.moving ? "walk" : ""} ${a.noel ? "sprite-noel" : ""}`}
               style={{ transform: `scaleX(${a.dir})` }}
@@ -503,6 +519,17 @@ export default function IslandScene({
           </div>
         </div>
         <div className="flex gap-2">
+          {me && (
+            <button
+              className="hud-btn"
+              onClick={() => {
+                if (!picking) rollCands();
+                setPicking(!picking);
+              }}
+            >
+              🧥 캐릭터
+            </button>
+          )}
           {other && (
             <button className="hud-btn" onClick={() => onSwitch(other)}>
               {ISLAND_BY_ID[other].emoji} {other === CHRISTMAS_ID ? "크리스마스섬" : "내 섬"}으로
@@ -513,6 +540,36 @@ export default function IslandScene({
           </button>
         </div>
       </div>
+
+      {picking && (
+        <div data-ui className="look-picker" role="dialog" aria-label="캐릭터 고르기">
+          <div className="look-title">🧥 캐릭터 고르기</div>
+          <div className="look-grid">
+            {cands.map((seed) => (
+              <button
+                key={seed}
+                className={`look-opt ${seed === mySeed ? "on" : ""}`}
+                aria-label="이 캐릭터로 바꾸기"
+                onClick={() => {
+                  onLook(seed);
+                  setPicking(false);
+                }}
+              >
+                <img alt="" src={TEAM.avatar(seed, myColor, 0).src} draggable={false} />
+              </button>
+            ))}
+          </div>
+          <div className="look-actions">
+            <button className="hud-btn" onClick={rollCands}>
+              🎲 다른 후보 보기
+            </button>
+            <button className="hud-btn" onClick={() => setPicking(false)}>
+              닫기
+            </button>
+          </div>
+          <p className="look-note">외투 색은 내 섬의 색이에요.</p>
+        </div>
+      )}
 
       {/* 대화 기록 + 입력 */}
       <div data-ui className="scene-bottom">
@@ -546,7 +603,7 @@ export default function IslandScene({
               ref={inputRef}
               value={text}
               onChange={(e) => setText(Array.from(e.target.value).slice(0, 120).join(""))}
-              placeholder="Enter를 눌러 말하기 ('노엘'을 부르면 대답해요)"
+              placeholder={isHub ? "Enter를 눌러 말하기 ('노엘'을 부르면 대답해요)" : "Enter를 눌러 말하기"}
             />
             <button className="primary-btn !px-4 !py-2" disabled={!text.trim()}>
               말하기
