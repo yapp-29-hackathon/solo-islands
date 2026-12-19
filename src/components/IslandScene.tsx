@@ -343,7 +343,7 @@ export default function IslandScene({
   /** 눈에 맞아 멈춘 시각 */
   const frozenAt = useRef(-1e9);
   const isFrozen = (t: number) => t >= frozenAt.current && t - frozenAt.current < FREEZE_MS;
-  // 조작법 카드: 처음 한 번 뜨고, 위 ❓ 버튼으로 다시 연다
+  // 조작법 카드: 처음 한 번 뜨고, 위 📖 도움말 버튼으로 다시 연다
   const [guide, setGuide] = useState(() => {
     try {
       return !localStorage.getItem(GUIDE_KEY);
@@ -1417,14 +1417,13 @@ export default function IslandScene({
           {me && (
             <button
               className="hud-btn"
-              aria-label="조작법 보기"
               title="조작법 보기"
               onClick={() => {
                 setPicking(false);
                 setGuide(true);
               }}
             >
-              ❓
+              📖 도움말
             </button>
           )}
           {other && (
@@ -1464,7 +1463,7 @@ export default function IslandScene({
             <li><span><kbd>C</kbd></span>가까이 있는 사람끼리만 대화</li>
             <li><span><kbd>1</kbd>~<kbd>4</kbd></span>감정 표현 ❤️ 😭 😂 🎄</li>
           </ul>
-          <p className="look-note">휴대폰은 화면을 눌러 걷고, 아래 버튼으로 같은 걸 할 수 있어요. 위 ❓ 버튼으로 다시 볼 수 있어요.</p>
+          <p className="look-note">휴대폰은 화면을 눌러 걷고, 아래 버튼으로 같은 걸 할 수 있어요. 오른쪽 위 📖 도움말 버튼으로 다시 볼 수 있어요.</p>
           <div className="look-actions">
             <button className="hud-btn ml-auto" onClick={closeGuide}>
               알겠어요!
