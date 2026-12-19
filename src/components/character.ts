@@ -50,6 +50,10 @@ export type CharSpec = {
   pants: string;
   /** 안경 (섬지기만) */
   glasses?: boolean;
+  /** 눈동자 색 (노엘만. 없으면 갈색) */
+  eye?: string;
+  /** 산타 모자에 다는 금빛 별 (노엘만) */
+  hatStar?: boolean;
 };
 
 export function specFromParts(p: LookParts): CharSpec {
@@ -239,11 +243,11 @@ function drawFrontHair(R: RectFn, st: number, hair: string, P: Pose) {
 
 /* ---------------- 5 얼굴: 눈·입 자리는 고정, 표정에 필요한 칸만 바뀐다 ---------------- */
 
-function drawFace(R: RectFn, face: number, P: Pose, blink: boolean) {
+function drawFace(R: RectFn, face: number, P: Pose, blink: boolean, iris = EYE) {
   const { hy } = P;
   const open = (ex: number) => {
     R(EYE_D, ex, hy + 7, 2, 1);
-    R(EYE, ex, hy + 8, 2, 1);
+    R(iris, ex, hy + 8, 2, 1);
   };
   const shut = (ex: number) => R(EYE_D, ex, hy + 8, 2, 1);
   const blush = (c = BLUSH) => {
@@ -276,7 +280,7 @@ function drawFace(R: RectFn, face: number, P: Pose, blink: boolean) {
     // 놀람
     eyes((ex) => {
       R(EYE_D, ex, hy + 6, 2, 2);
-      R(EYE, ex, hy + 8, 2, 1);
+      R(iris, ex, hy + 8, 2, 1);
       R(WHITE, ex, hy + 6, 1, 1);
     });
     blush();
@@ -443,7 +447,7 @@ function drawBackAcc(R: RectFn, acc: number, P: Pose) {
 }
 
 /** 앞 소품: 머리 위나 목에 얹는 것. 자리는 머리통·몸통 기준으로 고정이다. */
-function drawFrontAcc(R: RectFn, acc: number, c: string, P: Pose, glasses: boolean) {
+function drawFrontAcc(R: RectFn, acc: number, c: string, P: Pose, glasses: boolean, hatStar = false) {
   const { hy, top } = P;
   const cd = shade(c, -45);
   if (acc === 1) {
@@ -457,6 +461,11 @@ function drawFrontAcc(R: RectFn, acc: number, c: string, P: Pose, glasses: boole
     R("#e4dccf", 17, hy - 1, 1, 1);
     R(WHITE, 2, hy + 3, 16, 2);
     R("#e4dccf", 12, hy + 4, 6, 1);
+    if (hatStar) {
+      R("#ffd45a", 12, hy - 1, 1, 3);
+      R("#ffd45a", 11, hy, 3, 1);
+      R("#fff0a8", 12, hy, 1, 1);
+    }
   } else if (acc === 2) {
     // 루돌프 뿔 머리띠
     R("#a82430", 3, hy + 2, 14, 1);
@@ -536,7 +545,8 @@ export type NpcItem =
   | "lightstick"
   | "mug"
   | "zzz"
-  | "magnifier";
+  | "magnifier"
+  | "snowglobe";
 
 function drawItem(R: RectFn, item: NpcItem, P: Pose) {
   const y = P.top + 3;
@@ -604,6 +614,15 @@ function drawItem(R: RectFn, item: NpcItem, P: Pose) {
       R("#cfe8ff", 17, 1, 1, 1);
       R("#cfe8ff", 16, 2, 3, 1);
       break;
+    case "snowglobe":
+      // 노엘이 섬을 들여다보는 스노우볼
+      R("#e8f6ff", 15, y - 1, 3, 1);
+      R("#bfe3ff", 14, y, 5, 4);
+      R(WHITE, 15, y, 1, 1);
+      R("#3f9a6c", 16, y + 1, 2, 2);
+      R("#f3f3fd", 15, y + 3, 3, 1);
+      R("#8a5a34", 14, y + 4, 5, 1);
+      break;
     case "magnifier":
       R("#8a5a34", 15, y + 3, 1, 3);
       R("#f0c24a", 14, y - 1, 4, 4);
@@ -636,9 +655,11 @@ export function charLayers(S: CharSpec, frame: Frame = 0, opts: CharOpts = {}) {
     layer(`bh|${S.hairStyle}|${S.hair}|${f}`, (R) => drawBackHair(R, S.hairStyle, S.hair, P)),
     layer(`b|${S.skin}|${S.pants}|${f}`, (R) => drawBase(R, S.skin, S.pants, P)),
     layer(`o|${S.outfit}|${S.outfitColor}|${S.accent}|${f}`, (R) => drawOutfit(R, S.outfit, S.outfitColor, S.accent, P)),
-    layer(`f|${S.face}|${opts.blink ? 1 : 0}|${f}`, (R) => drawFace(R, S.face, P, !!opts.blink)),
+    layer(`f|${S.face}|${S.eye ?? ""}|${opts.blink ? 1 : 0}|${f}`, (R) => drawFace(R, S.face, P, !!opts.blink, S.eye)),
     layer(`fh|${S.hairStyle}|${S.hair}|${f}`, (R) => drawFrontHair(R, S.hairStyle, S.hair, P)),
-    layer(`fa|${S.acc}|${S.accColor}|${S.glasses ? 1 : 0}|${f}`, (R) => drawFrontAcc(R, S.acc, S.accColor, P, !!S.glasses)),
+    layer(`fa|${S.acc}|${S.accColor}|${S.glasses ? 1 : 0}|${S.hatStar ? 1 : 0}|${f}`, (R) =>
+      drawFrontAcc(R, S.acc, S.accColor, P, !!S.glasses, !!S.hatStar),
+    ),
   ];
   const item = opts.item;
   if (item) layers.push(layer(`i|${item}|${f}`, (R) => drawItem(R, item, P)));
@@ -687,4 +708,25 @@ export function drawNpc(room: string, blink: boolean) {
   if (!spec) return drawCharacter(specFromParts(decodeLook(room.length * 977)), 0, { blink });
   const { item, ...look } = spec;
   return drawCharacter({ ...look, pants: PANTS[0] }, 0, { blink, item });
+}
+
+/* ---------------- 노엘 (크리스마스섬 섬지기): 같은 몸에 노엘의 금발·금빛 눈·별 달린 산타 모자·빨간 털옷·스노우볼 ---------------- */
+
+const NOEL: CharSpec = {
+  skin: "#ffe6cf",
+  hair: "#ffd45a",
+  hairStyle: 0,
+  face: 1,
+  eye: "#f0b020",
+  outfit: 1,
+  outfitColor: "#c9343f",
+  accent: CREAM,
+  acc: 1,
+  accColor: RED,
+  hatStar: true,
+  pants: PANTS[0],
+};
+
+export function drawNoel(blink: boolean) {
+  return drawCharacter(NOEL, 0, { blink, item: "snowglobe" });
 }

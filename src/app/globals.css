@@ -578,14 +578,14 @@ input {
   image-rendering: pixelated;
   filter: drop-shadow(0 3px 0 rgba(11, 18, 48, 0.35));
 }
-/* 노엘은 주민보다 조금 크게, 살짝 떠 있는 듯 흔들린다 */
+/* 노엘도 주민과 같은 크기·같은 픽셀 굵기로, 살짝 떠 있는 듯 흔들린다 */
 .sprite.sprite-noel {
-  width: calc(var(--t) * 30);
+  width: calc(var(--t) * 22);
   animation: noel-float 2.4s ease-in-out infinite;
 }
-/* 다른 섬 섬지기도 주민보다 조금 크고, 살짝 흔들린다 */
+/* 다른 섬 섬지기도 주민과 같은 크기로, 살짝 흔들린다 */
 .sprite.sprite-npc {
-  width: calc(var(--t) * 26);
+  width: calc(var(--t) * 22);
   animation: noel-float 2.8s ease-in-out infinite;
 }
 @keyframes noel-float {

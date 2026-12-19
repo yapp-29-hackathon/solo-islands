@@ -1,5 +1,5 @@
 import * as art from "@/lib/teamArt";
-import { drawLook, drawNpc } from "./character";
+import { drawLook, drawNoel, drawNpc } from "./character";
 
 /**
  * 대피소(광장)에 쓰는 픽셀 그림. 그림 파일 없이 사각형만으로 그린다.
@@ -735,11 +735,12 @@ function fromCanvas(key: string, make: () => HTMLCanvasElement): Sprite {
   return hit;
 }
 
-/** 광장 그림. 소품·노엘은 팀원 버전과 같은 그림이고, 주민과 섬지기는 같은 몸에 파츠를 겹쳐 그리는 2등신 캐릭터다(character.ts). 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
+/** 광장 그림. 소품은 팀원 버전과 같은 그림이고, 주민·섬지기·노엘은 같은 몸에 파츠를 겹쳐 그리는 2등신 캐릭터다(character.ts). 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
 export const TEAM = {
   /** 주민: 생김새 번호(look)마다 머리·표정·옷·소품이 다르다. frame 0 서 있기, 1·2 걷기 */
   avatar: (seed: number, frame: 0 | 1 | 2) => fromCanvas(`look-${seed}-${frame}`, () => drawLook(seed, frame)),
-  keeper: (frame: 0 | 1 | 2) => fromCanvas(`keeper-${frame}`, () => art.keeper(frame)),
+  /** 노엘도 주민과 같은 몸이다. frame 2면 눈을 깜빡인다 */
+  keeper: (frame: 0 | 1 | 2) => fromCanvas(`keeper-${frame === 2 ? 2 : 0}`, () => drawNoel(frame === 2)),
   /** 크리스마스섬이 아닌 섬의 섬지기. frame 2면 눈을 깜빡인다 */
   npc: (room: string, frame: 0 | 1 | 2) => fromCanvas(`npc-${room}-${frame === 2 ? 2 : 0}`, () => drawNpc(room, frame === 2)),
   seal: (frame: 0 | 1 | 2) => fromCanvas(`seal-${frame}`, () => art.seal(frame)),
