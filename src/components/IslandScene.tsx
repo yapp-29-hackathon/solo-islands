@@ -54,6 +54,8 @@ type Props = {
   sendMove: (m: MovePayload) => void;
   onSwitch: (id: string) => void;
   onExit: () => void;
+  /** 이 섬에 지금까지 온 주민 수 (크리스마스섬은 전체) */
+  population: number;
 };
 
 const BUBBLE_MS = 7000;
@@ -72,6 +74,7 @@ export default function IslandScene({
   sendMove,
   onSwitch,
   onExit,
+  population,
 }: Props) {
   const island = ISLAND_BY_ID[room];
   const isHub = room === CHRISTMAS_ID;
@@ -494,7 +497,9 @@ export default function IslandScene({
           <span className="text-3xl">{island.emoji}</span>
           <div>
             <div className="title text-lg leading-tight sm:text-2xl">{island.name} 대피소</div>
-            <div className="text-xs text-emerald-300">● {onlineCount}명 접속 중</div>
+            <div className="whitespace-nowrap text-xs text-emerald-300">
+              ● {onlineCount}명 접속 중 <span className="text-amber-200">· 누적 {population}명</span>
+            </div>
           </div>
         </div>
         <div className="flex gap-2">

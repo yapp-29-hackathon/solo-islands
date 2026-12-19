@@ -1012,6 +1012,11 @@ input {
 .scene-title .title {
   white-space: nowrap;
 }
+/* 이름표 숫자 앞의 '누적' */
+.plate .num .acc {
+  margin-right: 0.25em;
+  opacity: 0.85;
+}
 /* 섬 이름이 길면 버튼을 밀어내지 않고 말줄임한다 */
 .scene-title,
 .scene-title > div {

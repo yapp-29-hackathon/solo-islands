@@ -364,7 +364,7 @@ export default function App() {
             🎄 크리스마스 <span className="text-sky-200">솔로 제도</span>
           </h1>
           <p className="mt-1 whitespace-nowrap text-xs text-sky-100/80 sm:text-sm">
-            주민 {population}명 · 지금 {onlineTotal}명 접속 중
+            누적 주민 {population}명 · 지금 {onlineTotal}명 접속 중
           </p>
           {me && (
             <div className="lv-badge mt-2">
@@ -454,6 +454,7 @@ export default function App() {
           presence={presence}
           messages={messages}
           moveBus={moveBus}
+          population={stats[room]?.population ?? 0}
           noelName={NOEL_NAME}
           noelBusy={noelBusy}
           onSend={send}
@@ -559,7 +560,7 @@ function TopBoard({ stats, onPick }: { stats: Record<string, IslandStat>; onPick
           <span className="name">
             {x.island.emoji} {x.island.name}
           </span>
-          <b>{x.pop}명</b>
+          <b>누적 {x.pop}명</b>
         </button>
       ))}
     </div>
@@ -752,7 +753,7 @@ function IslandPanel({
         <div className="mt-4 grid grid-cols-2 gap-2 text-center">
           <div className="stat">
             <div className="text-2xl font-bold">{stat.population}</div>
-            <div className="text-xs text-white/60">{isHub ? "전체 주민" : "주민"}</div>
+            <div className="text-xs text-white/60">{isHub ? "전체 누적 주민" : "누적 주민"}</div>
           </div>
           <div className="stat">
             <div className="text-2xl font-bold text-emerald-300">{stat.online}</div>

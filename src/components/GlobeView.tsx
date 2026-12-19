@@ -713,9 +713,9 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     el.className = "island-label" + (mine ? " mine" : "") + (id === CHRISTMAS_ID ? " hub" : "");
     el.innerHTML =
       `<span class="plate"><span class="nm">${island.emoji} ${island.name}</span>` +
-      `<span class="num">${pop}<small>명</small></span></span>` +
+      `<span class="num"><small class="acc">누적</small>${pop}<small>명</small></span></span>` +
       (online ? `<span class="ct"><b>● ${online}명 접속 중</b></span>` : "");
-    el.setAttribute("aria-label", `${island.name}, 주민 ${pop}명${online ? `, ${online}명 접속 중` : ""}`);
+    el.setAttribute("aria-label", `${island.name}, 누적 주민 ${pop}명${online ? `, ${online}명 접속 중` : ""}`);
     el.style.pointerEvents = "auto";
     el.onclick = (e) => {
       e.stopPropagation();
