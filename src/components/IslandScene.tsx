@@ -1057,11 +1057,6 @@ export default function IslandScene({
               🚪 나가기 (Esc)
             </button>
           )}
-          {!inside && (
-            <button className="hud-btn" onClick={openBoard}>
-              🎄 방명록 트리
-            </button>
-          )}
           {me && (
             <button
               className="hud-btn"
