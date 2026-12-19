@@ -65,7 +65,7 @@ function spawnFor(key: string) {
 type Solid = { x: number; y: number; rx: number; ry: number };
 const depthIn = (o: Solid, x: number, y: number) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2;
 
-type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number; jumpAt?: number; in?: boolean; roll?: number };
+type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number; jumpAt?: number; in?: boolean; roll?: number; sit?: number };
 /** F로 할 수 있는 일. x·y는 기준 바닥 좌표 */
 type Act = { x: number; y: number; label: string; run: () => void };
 /** 이만큼(화면 픽셀) 안에 있는 가장 가까운 것 하나에 F가 닿는다 */
@@ -123,16 +123,19 @@ const SM = "sm:";
 const FREEZE_MS = 800;
 const IMMUNE_MS = 2000;
 // 모닥불(0.28, 0.745) 둘레 통나무 자리 넷: 왼쪽, 오른쪽, 앞, 뒤. dir은 앉았을 때 보는 쪽.
-const FIRE_SEATS: { x: number; y: number; dir: 1 | -1 }[] = [
-  { x: 0.235, y: 0.75, dir: 1 },
-  { x: 0.325, y: 0.752, dir: -1 },
-  { x: 0.28, y: 0.775, dir: 1 },
-  { x: 0.28, y: 0.72, dir: -1 },
+// 앉으면 자리 앞에서 몸을 down칸 내려 그린다: 엉덩이가 통나무·벤치 윗면에 닿고 다리는 앞으로 내려온다.
+// (서 있을 때 발은 이름표 높이만큼 자리보다 위에 있다)
+type Seat = { x: number; y: number; dir: 1 | -1; down: number };
+const FIRE_SEATS: Seat[] = [
+  { x: 0.235, y: 0.75, dir: 1, down: 3 },
+  { x: 0.325, y: 0.752, dir: -1, down: 3 },
+  { x: 0.28, y: 0.775, dir: 1, down: 3 },
+  { x: 0.28, y: 0.72, dir: -1, down: 3 },
 ];
 // 벤치(가로 36칸)에는 가운데에서 왼쪽·오른쪽으로 한 자리씩, 둘이 앉는다
-const benchSeats = (x: number, y: number): { x: number; y: number; dir: 1 | -1 }[] => [
-  { x: x - 0.016, y, dir: 1 },
-  { x: x + 0.016, y, dir: -1 },
+const benchSeats = (x: number, y: number): Seat[] => [
+  { x: x - 0.016, y, dir: 1, down: 5 },
+  { x: x + 0.016, y, dir: -1, down: 5 },
 ];
 const BENCH_OUT = { x: 0.71, y: 0.71 };
 const BENCH_IN = { x: 0.26, y: 0.72 };
@@ -302,6 +305,8 @@ export default function IslandScene({
   /** 다음 프레임에 위치를 바로 보낸다 (점프 등) */
   const pending = useRef<{ jump?: boolean } | null>(null);
   const sitting = useRef(false);
+  /** 앉아 있을 때 몸을 내려 그리는 칸 수 (자리마다 다르다) */
+  const sitDown = useRef(0);
   const pickingRef = useRef(false);
   // 오두막 안에 있는지. 다른 사람에게는 이동 정보(in)로 알린다.
   const [inside, setInside] = useState(false);
@@ -367,6 +372,7 @@ export default function IslandScene({
       else remotes.current.set(m.key, (r = { x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: t }));
       if (m.jump) r.jumpAt = t;
       r.roll = typeof m.roll === "number" && Number.isFinite(m.roll) ? Math.min(1, Math.max(0, m.roll)) : undefined;
+      r.sit = typeof m.sit === "number" && Number.isFinite(m.sit) ? Math.min(8, Math.max(0, m.sit)) : undefined;
       // 문을 드나들면 화면을 가로질러 미끄러지지 않게 바로 옮긴다
       if (!!r.in !== !!m.in) Object.assign(r, { x: m.x, y: m.y, in: !!m.in });
     };
@@ -620,6 +626,7 @@ export default function IslandScene({
           ...(pending.current?.jump && { jump: true }),
           ...(insideRef.current && { in: true }),
           ...(rolling.current && { roll: Math.min(1, rolling.current.dist / ROLL_FULL_PX) }),
+          ...(sitting.current && { sit: sitDown.current }),
         });
         pending.current = null;
         lastSent = now;
@@ -701,7 +708,7 @@ export default function IslandScene({
   };
   const mySeed = look ?? hash(sessionKey) % 9973;
 
-  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; npc?: boolean; jumpAt?: number; roll?: number };
+  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; npc?: boolean; jumpAt?: number; roll?: number; sit?: number };
   const actors: Actor[] = [
     ...(npc && !inside
       ? [{ key: `npc-${room}`, ...npcPos, dir: -1 as const, moving: false, nickname: npc.name, color: "#c8402f", seed: 0, npc: true }]
@@ -721,6 +728,7 @@ export default function IslandScene({
         seed: u.look ?? hash(u.key) % 9973,
         jumpAt: r?.jumpAt,
         roll: r?.roll,
+        sit: r?.sit,
       };
     }),
   ];
@@ -738,6 +746,7 @@ export default function IslandScene({
       mine: true,
       jumpAt: jumpAt.current,
       roll: rolling.current ? Math.min(1, rolling.current.dist / ROLL_FULL_PX) : undefined,
+      sit: sitting.current ? sitDown.current : undefined,
     });
   }
   actors.sort((a, b) => a.y - b.y);
@@ -751,7 +760,7 @@ export default function IslandScene({
     inputRef.current?.focus();
   };
   // 자리 중 남이 없는 곳에서 가장 가까운 데 앉는다. 다 차 있으면 못 앉는다.
-  const sitAt = (seats: { x: number; y: number; dir: 1 | -1 }[], body: string) => {
+  const sitAt = (seats: Seat[], body: string) => {
     const taken = (seat: { x: number; y: number }) =>
       others.some((u) => {
         const r = remotes.current.get(u.key);
@@ -767,6 +776,7 @@ export default function IslandScene({
     }
     const seat = free[0];
     Object.assign(s, { x: seat.x, y: seat.y + 0.002, dir: seat.dir });
+    sitDown.current = seat.down;
     keys.current.clear();
     target.current = null;
     sitting.current = true;
@@ -1142,7 +1152,11 @@ export default function IslandScene({
               left: `${a.x * 100}%`,
               top: `${sy(a.y) * 100}%`,
               zIndex: Math.round(a.y * 1000) + 1,
-              translate: a.jumpAt && now - a.jumpAt < JUMP_MS ? `0 ${(-Math.sin((Math.PI * (now - a.jumpAt)) / JUMP_MS) * tPx * 12).toFixed(1)}px` : undefined,
+              // 점프하면 잠깐 뜨고, 앉아 있으면 자리 윗면까지 내려가 걸터앉는다
+              translate:
+                (a.jumpAt && now - a.jumpAt < JUMP_MS) || a.sit
+                  ? `0 ${(-(a.jumpAt && now - a.jumpAt < JUMP_MS ? Math.sin((Math.PI * (now - a.jumpAt)) / JUMP_MS) * tPx * 12 : 0) + (a.sit ?? 0) * tPx).toFixed(1)}px`
+                  : undefined,
             }}
             onPointerDown={
               a.npc && npc
@@ -1192,7 +1206,7 @@ export default function IslandScene({
                     : TEAM.npc(room, idleFrame).src
                   : TEAM.avatar(a.seed, a.moving ? walkFrame : 0).src
               }
-              className={`sprite ${a.moving ? "walk" : ""} ${a.npc ? (isHub ? "sprite-noel" : "sprite-npc") : ""} ${hitNow(a.key) ? "frozen" : ""}`}
+              className={`sprite ${a.moving ? "walk" : ""} ${a.npc ? (isHub ? "sprite-noel" : "sprite-npc") : ""} ${hitNow(a.key) ? "frozen" : ""} ${a.sit !== undefined ? "sit" : ""}`}
               style={{ transform: `scaleX(${a.dir})` }}
               draggable={false}
             />

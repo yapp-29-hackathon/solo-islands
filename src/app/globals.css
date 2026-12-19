@@ -593,6 +593,10 @@ input {
     translate: 0 -3px;
   }
 }
+/* 앉아 있으면 다리를 감춰, 내려간 몸 아래로 통나무·벤치가 보이게 한다 */
+.sprite.sit {
+  clip-path: inset(0 0 19% 0);
+}
 .sprite.walk {
   animation: bob 0.72s steps(2) infinite;
 }
