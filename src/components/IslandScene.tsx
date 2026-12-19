@@ -8,6 +8,7 @@ import { getWorld, type ChatMessage, type FxPayload, type MovePayload, type Pres
 import type { GuestbookEntry } from "@/lib/guestbook";
 import Guestbook, { TREE_SLOTS } from "./Guestbook";
 import { TEAM, groundGrid, groundRects, landmarkSprite, type Sprite } from "./pixelArt";
+import LookPicker from "./LookPicker";
 
 /* ---------------- 섬 바닥 ---------------- */
 
@@ -261,8 +262,6 @@ export default function IslandScene({
   const fit = (x: number, y: number) => (insideRef.current ? clampToRoom(x, y) : clampToFloor(x, y));
   // 캐릭터 고르기: 후보 여덟 가지를 보여 주고, 마음에 드는 게 없으면 다시 뽑는다
   const [picking, setPicking] = useState(false);
-  const [cands, setCands] = useState<number[]>([]);
-  const rollCands = () => setCands(Array.from({ length: 8 }, () => Math.floor(Math.random() * 100000)));
   pickingRef.current = picking;
   // 방명록 트리를 펼쳐 둔 동안은 걷기·단축키를 멈춘다
   const [boardOpen, setBoardOpen] = useState(false);
@@ -1196,10 +1195,7 @@ export default function IslandScene({
           {me && (
             <button
               className="hud-btn"
-              onClick={() => {
-                if (!picking) rollCands();
-                setPicking(!picking);
-              }}
+              onClick={() => setPicking(!picking)}
             >
               🧥 캐릭터
             </button>
@@ -1229,33 +1225,14 @@ export default function IslandScene({
       </div>
 
       {picking && (
-        <div data-ui className="look-picker" role="dialog" aria-label="캐릭터 고르기">
-          <div className="look-title">🧥 캐릭터 고르기</div>
-          <div className="look-grid">
-            {cands.map((seed) => (
-              <button
-                key={seed}
-                className={`look-opt ${seed === mySeed ? "on" : ""}`}
-                aria-label="이 캐릭터로 바꾸기"
-                onClick={() => {
-                  onLook(seed);
-                  setPicking(false);
-                }}
-              >
-                <img alt="" src={TEAM.avatar(seed, 0).src} draggable={false} />
-              </button>
-            ))}
-          </div>
-          <div className="look-actions">
-            <button className="hud-btn" onClick={rollCands}>
-              🎲 다른 후보 보기
-            </button>
-            <button className="hud-btn" onClick={() => setPicking(false)}>
-              닫기
-            </button>
-          </div>
-          <p className="look-note">이름 앞 점의 색이 내 섬의 색이에요.</p>
-        </div>
+        <LookPicker
+          look={mySeed}
+          onSave={(next) => {
+            onLook(next);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
       )}
 
       {boardOpen && <Guestbook key={room} islandId={room} me={me} onClose={() => setBoardOpen(false)} />}
