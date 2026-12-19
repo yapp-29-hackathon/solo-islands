@@ -76,6 +76,7 @@ export default function IslandScene({
   const island = ISLAND_BY_ID[room];
   const isHub = room === CHRISTMAS_ID;
   const sceneRef = useRef<HTMLDivElement>(null);
+  const wheelOut = useRef(0);
   const [dims, setDims] = useState({ w: 1600, h: 900 });
   useEffect(() => {
     const update = () => {
@@ -393,7 +394,17 @@ export default function IslandScene({
   const other = isHub ? me?.islandId : CHRISTMAS_ID;
 
   return (
-    <div ref={sceneRef} className="scene" onPointerDown={onPointerDown}>
+    <div
+      ref={sceneRef}
+      className="scene"
+      onPointerDown={onPointerDown}
+      onWheel={(e) => {
+        // 스크롤로 축소하면 지도로 나간다 (확대해서 들어온 것의 반대)
+        if (e.deltaY <= 0) return void (wheelOut.current = 0);
+        wheelOut.current += e.deltaY;
+        if (wheelOut.current > 260) onExit();
+      }}
+    >
       <div className="scene-aurora" />
       <div className="scene-sea" />
       <svg

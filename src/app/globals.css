@@ -766,12 +766,11 @@ input {
     0 8px 0 var(--c),
     0 0 0 3px var(--ink);
 }
-.island-hero-emoji {
+.island-hero-art {
   position: relative;
-  margin-bottom: 26px;
-  font-size: 54px;
-  line-height: 1;
-  filter: drop-shadow(3px 3px 0 rgba(11, 18, 48, 0.4));
+  height: 84px;
+  margin-bottom: 22px;
+  image-rendering: pixelated;
   animation: float 1.6s steps(4) infinite alternate;
 }
 @keyframes float {
@@ -897,5 +896,113 @@ input {
   .intro-title {
     white-space: normal;
     font-size: 1.7rem;
+  }
+}
+
+/* ---------------- 지도: 순위판과 소식 띠 ---------------- */
+.top-board {
+  margin-top: 0.75rem;
+  width: 13.5rem;
+  border: 3px solid var(--gold);
+  background: rgba(11, 18, 48, 0.86);
+  box-shadow: 0 0 0 3px var(--ink);
+  padding: 0.5rem 0.6rem 0.4rem;
+  font-family: var(--pixel);
+}
+.top-board-title {
+  margin-bottom: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+.top-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0;
+  font-size: 0.85rem;
+  color: var(--ivory);
+  text-align: left;
+}
+.top-row:hover .name {
+  text-decoration: underline;
+}
+.top-row .rank {
+  display: inline-flex;
+  width: 1.2rem;
+  height: 1.2rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  background: var(--red);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.top-row:first-of-type .rank {
+  background: var(--gold);
+  color: var(--ink);
+}
+.top-row .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.top-row b {
+  color: var(--gold);
+}
+.ticker {
+  position: absolute;
+  left: 50%;
+  bottom: 1.25rem;
+  z-index: 12;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  transform: translateX(-50%);
+  overflow: hidden;
+  border: 3px solid var(--ink);
+  background: var(--ivory);
+  box-shadow: 4px 4px 0 var(--ink);
+  font-family: var(--pixel);
+  color: var(--ink);
+}
+.ticker-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.6rem;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  animation: ticker-in 0.35s steps(5);
+}
+.ticker-line .when {
+  background: var(--red);
+  padding: 0 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ivory);
+}
+.ticker-line .isl {
+  border: 2px solid var(--ink);
+  padding: 0 0.35rem;
+}
+.ticker-line .why {
+  color: #4a5278;
+  font-size: 0.8rem;
+}
+@keyframes ticker-in {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+@media (max-width: 640px) {
+  .top-board {
+    width: 11rem;
+  }
+  .top-row {
+    font-size: 0.75rem;
   }
 }

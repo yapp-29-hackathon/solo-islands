@@ -16,6 +16,8 @@ type Props = {
   /** 산타 썰매가 from 섬에서 to 섬까지 ms 동안 날아간다. from이 없으면 근처 바다에서 날아온다. */
   flight: { from: string | null; to: string; key: number; ms: number } | null;
   onSelect: (id: string) => void;
+  /** 스크롤로 섬 가까이 확대했을 때 */
+  onZoomInto: (id: string) => void;
 };
 
 const GLOBE_R = 100;
@@ -218,6 +220,144 @@ function makeGift(scale: number, red: boolean) {
   return g;
 }
 
+/* ---------------- 섬마다 다른 입체 조형물 ---------------- */
+
+const LM = {
+  slate: lambert("#5a6a8c"),
+  pink: lambert("#f4a6c0"),
+  pinkDark: lambert("#e58aa8"),
+  quilt: lambert("#7d8fe0"),
+  ivory: lambert("#fff4dc"),
+  ink: lambert("#1b2340"),
+  stage: lambert("#4a3585"),
+  orange: lambert("#f08a2a"),
+  sofa: lambert("#8b6fd6"),
+  stone: lambert("#9aa3b5"),
+  sky: lambert("#7dd3fc", "#7dd3fc", 0.6),
+  hot: lambert("#f9a8d4", "#f9a8d4", 0.6),
+};
+
+type V3 = [number, number, number];
+/** 섬 한가운데에 세우는 테마 조형물. 섬 반지름을 1로 본 크기이고 위는 +Z. */
+function makeLandmark(id: string) {
+  const g = new THREE.Group();
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, s: V3, p: V3, rot?: V3) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.scale.set(...s);
+    m.position.set(...p);
+    if (rot) m.rotation.set(...rot);
+    g.add(m);
+  };
+  switch (id) {
+    case "muindo": // 야자수와 구조 깃발
+      add(G.box, M.trunk, [0.05, 0.05, 0.36], [0, 0, 0]);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2;
+        add(G.box, M.leaf, [0.26, 0.08, 0.03], [Math.cos(a) * 0.11, Math.sin(a) * 0.11, 0.34], [0, 0.35, a]);
+      }
+      add(G.box, LM.ink, [0.02, 0.02, 0.3], [0.2, 0.05, 0]);
+      add(G.box, M.red, [0.12, 0.02, 0.08], [0.26, 0.05, 0.22]);
+      break;
+    case "bappeu": // 불 켜진 사무실 빌딩
+      add(G.box, LM.slate, [0.2, 0.2, 0.52], [0, 0, 0]);
+      add(G.box, M.snow, [0.22, 0.22, 0.03], [0, 0, 0.52]);
+      for (const z of [0.1, 0.22, 0.34, 0.44]) {
+        add(G.box, M.window, [0.21, 0.13, 0.05], [0, 0, z]);
+        add(G.box, M.window, [0.13, 0.21, 0.05], [0, 0, z]);
+      }
+      add(G.box, M.red, [0.02, 0.02, 0.1], [0, 0, 0.55]);
+      break;
+    case "doneops": // 돼지 저금통
+      add(G.ball, LM.pink, [0.2, 0.15, 0.14], [0, 0, 0.19]);
+      add(G.ball, LM.pinkDark, [0.06, 0.07, 0.06], [0.2, 0, 0.19]);
+      for (const x of [-0.1, 0.1]) for (const y of [-0.07, 0.07]) add(G.box, LM.pinkDark, [0.05, 0.05, 0.08], [x, y, 0]);
+      add(G.box, LM.ink, [0.1, 0.02, 0.02], [0, 0, 0.32]);
+      add(G.cone, LM.pinkDark, [0.04, 0.04, 0.04], [0.1, 0.08, 0.28]);
+      add(G.cone, LM.pinkDark, [0.04, 0.04, 0.04], [0.1, -0.08, 0.28]);
+      break;
+    case "annaga": // 이불 덮인 침대
+      add(G.box, M.wood, [0.42, 0.24, 0.07], [0, 0, 0.03]);
+      add(G.box, M.wood, [0.04, 0.24, 0.22], [-0.2, 0, 0.03]);
+      add(G.box, M.snow, [0.1, 0.16, 0.05], [-0.12, 0, 0.1]);
+      add(G.box, LM.quilt, [0.27, 0.25, 0.09], [0.07, 0, 0.1]);
+      add(G.ball, LM.quilt, [0.11, 0.1, 0.07], [0.05, 0, 0.19]);
+      break;
+    case "sosim": // 덤불 뒤에 숨은 눈
+      add(G.ball, M.leaf2, [0.2, 0.18, 0.17], [0, 0, 0.12]);
+      add(G.ball, M.leaf, [0.13, 0.13, 0.12], [0.1, 0.08, 0.1]);
+      add(G.ball, M.snow, [0.12, 0.11, 0.05], [0, 0, 0.27]);
+      for (const y of [-0.06, 0.06]) {
+        add(G.ball, M.snow, [0.035, 0.035, 0.035], [0.18, y, 0.16]);
+        add(G.ball, LM.ink, [0.018, 0.018, 0.018], [0.21, y, 0.16]);
+      }
+      break;
+    case "kkadarop": // 조건표 게시판
+      for (const y of [-0.12, 0.12]) add(G.box, M.trunk, [0.03, 0.03, 0.4], [0, y, 0]);
+      add(G.box, LM.ivory, [0.03, 0.32, 0.26], [0, 0, 0.14]);
+      for (const [z, ok] of [[0.33, false], [0.27, false], [0.21, false], [0.16, true]] as [number, boolean][]) {
+        add(G.box, ok ? M.green : M.red, [0.035, 0.04, 0.035], [0.003, -0.1, z]);
+        add(G.box, LM.stone, [0.035, 0.15, 0.015], [0.003, 0.03, z + 0.01]);
+      }
+      break;
+    case "motij": // 편지 쌓인 우체통
+      add(G.box, M.trunk, [0.04, 0.04, 0.22], [0, 0, 0]);
+      add(G.box, M.red, [0.2, 0.13, 0.13], [0, 0, 0.22]);
+      add(G.box, M.snow, [0.21, 0.14, 0.02], [0, 0, 0.35]);
+      add(G.box, LM.ivory, [0.1, 0.07, 0.02], [0.17, 0.1, 0.0], [0, 0, 0.5]);
+      add(G.box, LM.ivory, [0.1, 0.07, 0.02], [0.12, -0.14, 0.0], [0, 0, -0.4]);
+      add(G.ball, LM.hot, [0.03, 0.03, 0.03], [0.11, 0, 0.3]);
+      break;
+    case "baraman": // 등대
+      add(G.trunk, M.snow, [0.75, 0.75, 0.3], [0, 0, 0]);
+      add(G.trunk, M.red, [0.62, 0.62, 0.28], [0, 0, 0.18]);
+      add(G.trunk, M.snow, [0.5, 0.5, 0.26], [0, 0, 0.34]);
+      add(G.ball, M.window, [0.07, 0.07, 0.07], [0, 0, 0.55]);
+      add(G.cone, M.red, [0.1, 0.1, 0.05], [0, 0, 0.6]);
+      break;
+    case "sseom": // 한쪽으로 기운 시소
+      add(G.roof, M.trunk, [0.08, 0.08, 0.1], [0, 0, 0]);
+      add(G.box, M.wood, [0.56, 0.08, 0.03], [0, 0, 0.1], [0, 0.28, 0]);
+      add(G.ball, LM.hot, [0.06, 0.06, 0.06], [-0.24, 0, 0.26]);
+      add(G.ball, LM.stone, [0.05, 0.05, 0.05], [0.24, 0, 0.1]);
+      break;
+    case "choeae": // 무대와 응원봉
+      add(G.box, LM.stage, [0.42, 0.3, 0.07], [0, 0, 0]);
+      add(G.box, LM.ink, [0.42, 0.03, 0.3], [0, 0.14, 0.07]);
+      add(G.star, M.gold, [0.16, 0.05, 0.16], [0, 0.11, 0.24]);
+      [LM.hot, LM.sky, M.gold].forEach((mat, k) => {
+        add(G.ball, mat, [0.035, 0.035, 0.035], [-0.15 + k * 0.15, 0.13, 0.4]);
+        add(G.box, M.snow, [0.015, 0.015, 0.1], [-0.15 + k * 0.15, -0.2, 0]);
+        add(G.ball, mat, [0.03, 0.03, 0.04], [-0.15 + k * 0.15, -0.2, 0.12]);
+      });
+      break;
+    case "honja": // 혼자 치는 텐트
+      add(G.roof, LM.orange, [0.24, 0.24, 0.26], [0, 0, 0], [0, 0, Math.PI / 4]);
+      add(G.box, M.deerDark, [0.02, 0.1, 0.14], [0.165, 0, 0]);
+      add(G.box, M.snow, [0.06, 0.06, 0.03], [0.02, 0.02, 0.24]);
+      add(G.box, LM.sky, [0.07, 0.07, 0.06], [0.3, 0.12, 0]);
+      break;
+    case "gwichan": // 일어나기 귀찮은 소파
+      add(G.box, LM.sofa, [0.4, 0.18, 0.09], [0, 0, 0]);
+      add(G.box, LM.sofa, [0.4, 0.06, 0.2], [0, 0.1, 0]);
+      for (const x of [-0.2, 0.2]) add(G.box, LM.sofa, [0.06, 0.2, 0.15], [x, 0, 0]);
+      add(G.box, M.green, [0.24, 0.1, 0.05], [-0.02, -0.01, 0.09]);
+      add(G.ball, M.skin, [0.05, 0.05, 0.05], [0.14, -0.01, 0.14]);
+      break;
+    case "moreu": // 물음표 동상
+      add(G.box, LM.stone, [0.2, 0.2, 0.08], [0, 0, 0]);
+      add(G.box, M.gold, [0.05, 0.05, 0.05], [0, 0, 0.12]);
+      add(G.box, M.gold, [0.05, 0.05, 0.1], [0, 0, 0.2]);
+      add(G.box, M.gold, [0.05, 0.1, 0.05], [0, 0.03, 0.29]);
+      add(G.box, M.gold, [0.05, 0.05, 0.12], [0, 0.07, 0.3]);
+      add(G.box, M.gold, [0.05, 0.19, 0.05], [0, 0, 0.42]);
+      add(G.box, M.gold, [0.05, 0.05, 0.08], [0, -0.07, 0.36]);
+      break;
+    default:
+      return null;
+  }
+  return g;
+}
+
 /** 세로로 긴 화면(휴대폰)에서는 지구본이 화면 폭을 넘지 않도록 더 멀리서 본다 */
 function portraitZoom() {
   const aspect = window.innerWidth / window.innerHeight;
@@ -306,9 +446,16 @@ function makeIsland(island: Island, pop: number, radiusDeg: number) {
     const cabins = Math.min(1 + Math.floor(pop / 3), 4);
     const trees = Math.min(2 + pop, 9);
     const base = r() * Math.PI * 2;
+    // 한가운데는 섬의 테마 조형물, 오두막은 그 둘레에 선다
+    const landmark = makeLandmark(island.id);
+    if (landmark) {
+      landmark.scale.setScalar(1.25);
+      landmark.rotation.z = base;
+      place(landmark, 0, 0);
+    }
     for (let k = 0; k < cabins; k++) {
-      const a = base + (k / cabins) * Math.PI * 2;
-      place(makeCabin(0.2, a + Math.PI / 2), cabins === 1 ? 0.08 : 0.34, a);
+      const a = base + 0.9 + (k / cabins) * Math.PI * 2;
+      place(makeCabin(0.17, a + Math.PI / 2), 0.4, a);
     }
     for (let k = 0; k < trees; k++) {
       const a = base + 0.5 + (k / trees) * Math.PI * 2 + (r() - 0.5) * 0.3;
@@ -325,7 +472,10 @@ function makeIsland(island: Island, pop: number, radiusDeg: number) {
 type IslandDatum = { id: string; lat: number; lng: number; island: Island; pop: number; radiusDeg: number };
 type LabelDatum = IslandDatum & { online: number; mine: boolean };
 
-export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flight, onSelect }: Props) {
+/** 이보다 가까이 확대하면 그 섬에 들어간다 (고도, 지구 반지름 = 1) */
+const ZOOM_ENTER_ALTITUDE = 0.33;
+
+export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flight, onSelect, onZoomInto }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const onSelectRef = useRef(onSelect);
@@ -388,9 +538,47 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     c.autoRotate = autoRotate;
     c.autoRotateSpeed = 0.35;
     c.enablePan = false;
-    c.minDistance = 140;
+    c.minDistance = 122;
     c.maxDistance = 600;
   }, [autoRotate]);
+
+  // 스크롤로 섬 가까이 확대하면 그 섬에 들어간다. 경계를 넘어 들어올 때 한 번만 알린다.
+  const onZoomRef = useRef(onZoomInto);
+  onZoomRef.current = onZoomInto;
+  const visibleRef = useRef<IslandDatum[]>([]);
+  visibleRef.current = islandsData;
+  const flightRef = useRef(flight);
+  flightRef.current = flight;
+  useEffect(() => {
+    const g = globeRef.current;
+    if (!g) return;
+    const c = g.controls();
+    let near = false;
+    const onChange = () => {
+      const pov = g.pointOfView();
+      if (pov.altitude > ZOOM_ENTER_ALTITUDE + 0.08) near = false;
+      if (near || flightRef.current || pov.altitude > ZOOM_ENTER_ALTITUDE) return;
+      const rad = Math.PI / 180;
+      // 화면 가운데에서 가장 가까운 섬 (섬을 눌러 다가가면 시점이 섬보다 조금 남쪽이라 넉넉히 잡는다)
+      let hit: IslandDatum | null = null;
+      let best = 18;
+      for (const d of visibleRef.current) {
+        const cos =
+          Math.sin(d.lat * rad) * Math.sin(pov.lat * rad) +
+          Math.cos(d.lat * rad) * Math.cos(pov.lat * rad) * Math.cos((d.lng - pov.lng) * rad);
+        const deg = Math.acos(Math.min(1, Math.max(-1, cos))) / rad;
+        if (deg < best) {
+          best = deg;
+          hit = d;
+        }
+      }
+      if (!hit) return;
+      near = true;
+      onZoomRef.current(hit.id);
+    };
+    c.addEventListener("change", onChange);
+    return () => c.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     const g = globeRef.current;

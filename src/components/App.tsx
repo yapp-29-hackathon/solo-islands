@@ -18,7 +18,7 @@ import {
 } from "@/lib/world";
 import type { IslandStat } from "./GlobeView";
 import IslandScene from "./IslandScene";
-import { sleighSprite } from "./pixelArt";
+import { TEAM, landmarkSprite, sleighSprite } from "./pixelArt";
 
 const GlobeView = dynamic(() => import("./GlobeView"), { ssr: false });
 
@@ -336,6 +336,18 @@ export default function App() {
           focusId={focusId}
           autoRotate={!selectedId && !room && !flight && phase === "map"}
           flight={flight}
+          onZoomInto={(id) => {
+            if (phase !== "map" || room || flight) return;
+            // 들어갈 수 있는 섬(크리스마스섬·내 섬)은 바로 열고, 아니면 안내 카드를 보여 준다
+            if (me && (id === CHRISTMAS_ID || id === me.islandId)) {
+              setSelectedId(null);
+              setFocusId(id);
+              setRoom(id);
+            } else {
+              setSelectedId(id);
+              setFocusId(id);
+            }
+          }}
           onSelect={(id) => {
             if (phase !== "map") return;
             setSelectedId(id);
@@ -358,6 +370,15 @@ export default function App() {
               <span className="lv">LV.1</span> {me.nickname}
               <span className="who">{ISLAND_BY_ID[me.islandId].name} 주민</span>
             </div>
+          )}
+          {phase === "map" && !room && (
+            <TopBoard
+              stats={stats}
+              onPick={(id) => {
+                setSelectedId(id);
+                setFocusId(id);
+              }}
+            />
           )}
         </div>
         {phase === "map" && (
@@ -441,6 +462,8 @@ export default function App() {
         />
       )}
 
+      {phase === "map" && !room && !flight && !selectedId && <Ticker residents={residents} />}
+
       {flight && <Flight key={flight.key} islandId={flight.to} />}
 
       {world?.mode === "local" && (
@@ -513,6 +536,69 @@ function Intro({
         <button onClick={onBrowse} className="mt-3 w-full text-sm text-white/60 underline-offset-4 hover:underline">
           먼저 지도만 구경할래요
         </button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 지도: 붐비는 섬 순위와 실시간 소식 ---------------- */
+
+function TopBoard({ stats, onPick }: { stats: Record<string, IslandStat>; onPick: (id: string) => void }) {
+  const top = SOLO_ISLANDS.map((i) => ({ island: i, pop: stats[i.id]?.population ?? 0 }))
+    .filter((x) => x.pop > 0)
+    .sort((a, b) => b.pop - a.pop)
+    .slice(0, 3);
+  if (top.length === 0) return null;
+  return (
+    <div className="top-board">
+      <div className="top-board-title">🔥 붐비는 섬 TOP {top.length}</div>
+      {top.map((x, k) => (
+        <button key={x.island.id} className="top-row" onClick={() => onPick(x.island.id)}>
+          <span className="rank">{k + 1}</span>
+          <span className="name">
+            {x.island.emoji} {x.island.name}
+          </span>
+          <b>{x.pop}명</b>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ago(iso: string, now: number) {
+  const sec = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));
+  if (sec < 60) return "방금";
+  if (sec < 3600) return `${Math.floor(sec / 60)}분 전`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}시간 전`;
+  return `${Math.floor(sec / 86400)}일 전`;
+}
+
+/** 최근에 도착한 주민 소식을 한 줄씩 돌려 보여 준다. 새 주민이 오면 바로 그 소식으로 넘어간다. */
+function Ticker({ residents }: { residents: Resident[] }) {
+  const recent = useMemo(() => residents.filter((r) => ISLAND_BY_ID[r.island_id]).slice(0, 8), [residents]);
+  const [tick, setTick] = useState(0);
+  const newestId = recent[0]?.id;
+  useEffect(() => {
+    setTick(0);
+    const t = setInterval(() => setTick((n) => n + 1), 3600);
+    return () => clearInterval(t);
+  }, [newestId]);
+  if (recent.length === 0) return null;
+  const r = recent[tick % recent.length];
+  const island = ISLAND_BY_ID[r.island_id];
+  const reason = r.reason && !r.flagged ? clip(r.reason, 26) : null;
+  return (
+    <div className="ticker" role="status">
+      <div key={`${r.id}-${tick}`} className="ticker-line">
+        <span className="when">{ago(r.created_at, Date.now())}</span>
+        <span>
+          🛷 <b>{r.nickname}</b>님이{" "}
+          <b className="isl" style={{ background: islandColor(island) }}>
+            {island.emoji} {island.name}
+          </b>
+          에 도착
+        </span>
+        {reason && <span className="why">“{reason}”</span>}
       </div>
     </div>
   );
@@ -649,7 +735,11 @@ function IslandPanel({
           ×
         </button>
         <div className="island-hero">
-          <div className="island-hero-emoji">{island.emoji}</div>
+          <img
+            className="island-hero-art"
+            src={(landmarkSprite(island.id) ?? TEAM.bigTree()).src}
+            alt={`${island.name}의 상징물`}
+          />
         </div>
         <div className="mt-3 text-center">
           <div className="text-xs font-bold" style={{ color }}>
