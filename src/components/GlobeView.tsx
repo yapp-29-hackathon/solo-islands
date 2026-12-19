@@ -72,10 +72,27 @@ function oceanTexture() {
   const r = rng(42);
   g.fillStyle = "rgba(140,195,255,0.16)";
   for (let i = 0; i < 1400; i++) g.fillRect(Math.floor(r() * 1024), Math.floor(r() * 512), 6, 2);
-  for (let i = 0; i < 120; i++) {
-    const y = Math.floor(Math.pow(r(), 1.6) * 50);
-    g.fillStyle = r() > 0.4 ? "rgba(235,245,255,0.7)" : "rgba(190,220,250,0.55)";
-    g.fillRect(Math.floor(r() * 1024), y, 4 + Math.floor(r() * 12), 2 + Math.floor(r() * 3));
+  // 북극 얼음판: 위도 77도쯤까지 들쭉날쭉한 가장자리로 덮는다 (텍스처 맨 위가 북극)
+  let edge = 34;
+  const edges: number[] = [];
+  for (let x = 0; x < 1024; x += 8) {
+    edge = Math.max(26, Math.min(44, edge + (r() - 0.5) * 7));
+    edges.push(edge);
+  }
+  edges.forEach((e, k) => {
+    g.fillStyle = "#cfe6ff";
+    g.fillRect(k * 8, 0, 8, Math.round(e) + 3);
+    g.fillStyle = "#eef6ff";
+    g.fillRect(k * 8, 0, 8, Math.round(e));
+  });
+  // 얼음 금
+  g.fillStyle = "rgba(170,205,240,0.8)";
+  for (let i = 0; i < 70; i++) g.fillRect(Math.floor(r() * 1024), Math.floor(r() * 24), 3 + Math.floor(r() * 10), 1);
+  // 얼음판 가장자리 근처에 떠 있는 얼음 조각
+  for (let i = 0; i < 160; i++) {
+    const y = 40 + Math.floor(Math.pow(r(), 1.5) * 50);
+    g.fillStyle = r() > 0.4 ? "rgba(235,245,255,0.8)" : "rgba(190,220,250,0.6)";
+    g.fillRect(Math.floor(r() * 1024), y, 3 + Math.floor(r() * 10), 2 + Math.floor(r() * 3));
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -127,20 +144,110 @@ const G = (() => {
   };
 })();
 
-function blobShape(seed: number, scale: number, wobble = 1) {
-  const pts: THREE.Vector2[] = [];
-  const N = 22;
-  for (let k = 0; k < N; k++) {
-    const t = (k / N) * Math.PI * 2;
-    const w =
-      1 +
-      wobble * (0.15 * Math.sin(t * 3 + (seed % 7)) + 0.08 * Math.sin(t * 5 + (seed % 11)) + 0.05 * Math.sin(t * 8 + (seed % 5)));
-    pts.push(new THREE.Vector2(Math.cos(t) * w * scale, Math.sin(t) * w * scale));
+/** 섬의 윤곽과 지형. pts는 반지름 1 언저리의 윤곽, cliff는 절벽 높이 배수. */
+type Form = {
+  pts: THREE.Vector2[];
+  /** 모서리를 둥글리지 않는다 (각진 섬) */
+  sharp?: boolean;
+  cliff?: number;
+  /** 가장자리가 모래사장 */
+  beach?: boolean;
+  /** 가장자리에 놓는 바위 수 */
+  rocks?: number;
+  /** 옆에 혼자 떨어진 작은 섬 */
+  islet?: boolean;
+  /** 가운데 언덕 크기 배수 */
+  hill?: number;
+};
+
+function islandForm(id: string, seed: number, hub: boolean): Form {
+  const V = (x: number, y: number) => new THREE.Vector2(x, y);
+  const wob = (t: number, w: number) =>
+    1 + w * (0.15 * Math.sin(t * 3 + (seed % 7)) + 0.08 * Math.sin(t * 5 + (seed % 11)) + 0.05 * Math.sin(t * 8 + (seed % 5)));
+  const polar = (f: (t: number, k: number) => number, N = 26) =>
+    Array.from({ length: N }, (_, k) => {
+      const t = (k / N) * Math.PI * 2;
+      const r = f(t, k);
+      return V(Math.cos(t) * r, Math.sin(t) * r);
+    });
+  switch (hub ? "" : id) {
+    case "choeae": // 하트
+      return {
+        pts: Array.from({ length: 30 }, (_, k) => {
+          const t = (k / 30) * Math.PI * 2;
+          const x = 16 * Math.sin(t) ** 3;
+          const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+          return V(x / 15, (y + 3) / 15);
+        }),
+      };
+    case "kkadarop": // 뾰족뾰족 각진 섬
+      return { pts: polar((_, k) => (k % 2 ? 0.86 : 1.12), 14), sharp: true, cliff: 1.4 };
+    case "sseom": // 두 섬이 붙은 땅콩 모양
+      return {
+        pts: polar((t) => {
+          const a = 0.8;
+          const b = 0.86;
+          return Math.sqrt(a * a * Math.cos(2 * t) + Math.sqrt(b ** 4 - a ** 4 * Math.sin(2 * t) ** 2)) * 1.0;
+        }, 32),
+      };
+    case "bappeu": // 반듯한 네모 (도시 블록)
+      return { pts: polar((t) => 1.05 * (Math.abs(Math.cos(t)) ** 4 + Math.abs(Math.sin(t)) ** 4) ** -0.25 * 0.88), cliff: 1.6 };
+    case "doneops": // 동전처럼 동그란 다각형
+      return { pts: polar(() => 0.98, 16), sharp: true, cliff: 0.8 };
+    case "muindo": // 모래사장 두른 작은 섬
+      return { pts: polar((t) => wob(t, 0.6) * 0.95), beach: true, cliff: 0.55 };
+    case "sosim": // 바위가 많은 높은 섬
+      return { pts: polar((t) => wob(t, 1.3) * 0.92), cliff: 1.8, rocks: 7 };
+    case "baraman": // 한쪽으로 길게 뻗은 절벽 곶
+      return { pts: polar((t) => wob(t, 0.8) * (0.9 + 0.28 * Math.cos(t))), cliff: 2.1, rocks: 4 };
+    case "honja": // 길쭉한 섬과 혼자 떨어진 작은 섬
+      return { pts: polar((t) => wob(t, 0.5) * (1 / Math.sqrt((Math.cos(t) / 1.15) ** 2 + (Math.sin(t) / 0.72) ** 2))), islet: true };
+    case "gwichan": // 납작하게 퍼진 섬
+      return { pts: polar((t) => wob(t, 0.5) * 1.02), cliff: 0.45 };
+    case "moreu": // 종잡을 수 없는 모양
+      return { pts: polar((t) => wob(t, 2.1) * 0.95, 30) };
+    case "motij": {
+      // 초승달
+      const outer = Array.from({ length: 20 }, (_, k) => {
+        const t = 0.75 + (k / 19) * (Math.PI * 2 - 1.5);
+        return V(Math.cos(t) * 1.02, Math.sin(t) * 1.02);
+      });
+      const inner = Array.from({ length: 9 }, (_, k) => {
+        const t = Math.PI + 1.05 - (k / 8) * 2.1;
+        return V(1.1 + Math.cos(t) * 0.68, Math.sin(t) * 0.68);
+      });
+      return { pts: [...outer, ...inner] };
+    }
+    case "annaga": // 둥글고 언덕이 큰 섬
+      return { pts: polar((t) => wob(t, 0.6)), hill: 1.7 };
+    default:
+      return { pts: polar((t) => wob(t, hub ? 0.45 : 1), 22) };
   }
+}
+
+function formShape(form: Form, scale: number) {
+  const pts = form.pts.map((p) => p.clone().multiplyScalar(scale));
   const shape = new THREE.Shape();
   shape.moveTo(pts[0].x, pts[0].y);
-  shape.splineThru([...pts.slice(1), pts[0]]);
+  if (form.sharp) {
+    for (const p of pts.slice(1)) shape.lineTo(p.x, p.y);
+    shape.closePath();
+  } else shape.splineThru([...pts.slice(1), pts[0]]);
   return shape;
+}
+
+/** 점이 섬 윤곽(배수 k) 안에 있는지 */
+function insideForm(form: Form, k: number, x: number, y: number) {
+  let inside = false;
+  const p = form.pts;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const xi = p[i].x * k;
+    const yi = p[i].y * k;
+    const xj = p[j].x * k;
+    const yj = p[j].y * k;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 function tier(shape: THREE.Shape, depth: number, bevel: number, material: THREE.Material, z: number) {
@@ -223,6 +330,8 @@ function makeGift(scale: number, red: boolean) {
 }
 
 /* ---------------- 섬마다 다른 입체 조형물 ---------------- */
+
+const LM_ROCK = lambert("#8b95a8");
 
 const LM = {
   slate: lambert("#5a6a8c"),
@@ -414,22 +523,51 @@ function makeIsland(island: Island, pop: number, radiusDeg: number) {
   const color = islandColor(island);
   const g = new THREE.Group();
 
-  // 층: 얼음 가장자리 → 절벽 → 눈 덮인 윗면 → 언덕
-  const wob = hub ? 0.45 : 1;
-  g.add(tier(blobShape(seed, 1.18, wob), 0.07, 0, hub ? M.ice : lambert(mix(color, "#ffffff", 0.45)), -0.06));
-  g.add(tier(blobShape(seed, 0.95, wob), 0.13, 0.03, lambert(hub ? "#e0503f" : mix(color, "#0b1230", 0.12)), 0.02));
-  g.add(tier(blobShape(seed, 0.86, wob), 0.05, 0.03, M.snow, 0.19));
-  const top = 0.27;
+  // 층: 얼음(모래) 가장자리 → 절벽 → 눈 덮인 윗면 → 언덕. 윤곽과 절벽 높이는 섬마다 다르다.
+  const form = islandForm(island.id, seed, hub);
+  const cliff = 0.13 * (form.cliff ?? 1);
+  const rim = hub ? M.ice : form.beach ? lambert("#f3dc9a") : lambert(mix(color, "#ffffff", 0.45));
+  g.add(tier(formShape(form, 1.18), 0.07, 0, rim, -0.06));
+  g.add(tier(formShape(form, 0.95), cliff, 0.03, lambert(hub ? "#e0503f" : mix(color, "#0b1230", 0.12)), 0.02));
+  const snowZ = 0.06 + cliff;
+  g.add(tier(formShape(form, 0.86), 0.05, 0.03, M.snow, snowZ));
+  const top = snowZ + 0.08;
   const hill = new THREE.Mesh(G.dome, M.snow2);
   const ha = r() * Math.PI * 2;
-  hill.scale.set(0.34, 0.28, 0.16);
-  hill.position.set(Math.cos(ha) * 0.34, Math.sin(ha) * 0.34, top - 0.02);
+  const hk = form.hill ?? 1;
+  hill.scale.set(0.34 * hk, 0.28 * hk, 0.16 * hk);
+  const hd = insideForm(form, 0.7, Math.cos(ha) * 0.34, Math.sin(ha) * 0.34) ? 0.34 : 0.1;
+  hill.position.set(Math.cos(ha) * hd, Math.sin(ha) * hd, top - 0.02);
   g.add(hill);
 
+  // 윤곽 밖(초승달의 파인 곳 등)에 놓이지 않도록 안쪽으로 당긴다
   const place = (obj: THREE.Object3D, dist: number, angle: number, z = top) => {
-    obj.position.set(Math.cos(angle) * dist, Math.sin(angle) * dist, z);
+    let d = dist;
+    while (d > 0.05 && !insideForm(form, 0.8, Math.cos(angle) * d, Math.sin(angle) * d)) d *= 0.8;
+    obj.position.set(Math.cos(angle) * d, Math.sin(angle) * d, z);
     g.add(obj);
   };
+
+  // 가장자리 바위
+  for (let k = 0; k < (form.rocks ?? 0); k++) {
+    const p = form.pts[Math.floor((k / (form.rocks ?? 1)) * form.pts.length + r() * 2) % form.pts.length];
+    const rock = new THREE.Mesh(G.ball, LM_ROCK);
+    rock.scale.set(0.09 + r() * 0.06, 0.08 + r() * 0.05, 0.07 + r() * 0.06);
+    rock.position.set(p.x * 1.08, p.y * 1.08, 0.02);
+    g.add(rock);
+  }
+  // 혼자 떨어진 작은 섬
+  if (form.islet) {
+    const islet = new THREE.Group();
+    const small = { pts: form.pts.map((p) => p.clone().multiplyScalar(0.24)) } as Form;
+    islet.add(tier(formShape(small, 1.1), 0.05, 0, rim, -0.06));
+    islet.add(tier(formShape(small, 0.9), 0.1, 0.02, lambert(mix(color, "#0b1230", 0.12)), 0.0));
+    const t = makeTree(0.1);
+    t.position.z = 0.12;
+    islet.add(t);
+    islet.position.set(1.32, -0.62, 0);
+    g.add(islet);
+  }
 
   if (hub) {
     place(makeTree(0.36, true), 0, 0);
@@ -527,6 +665,136 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     () => labels.filter((l) => l.online > 0).map((l) => ({ lat: l.lat, lng: l.lng, color: islandColor(l.island) })),
     [labels],
   );
+
+  // 크리스마스섬에서 주민이 사는 섬마다 이어지는 썰매 길
+  const arcs = useMemo(
+    () =>
+      islandsData
+        .filter((d) => d.id !== CHRISTMAS_ID)
+        .map((d) => ({ startLat: 90, startLng: d.lng, endLat: d.lat, endLng: d.lng, color: islandColor(d.island) })),
+    [islandsData],
+  );
+  const arcColor = useCallback((a: object) => ["rgba(255,236,170,0.85)", (a as { color: string }).color], []);
+  const [reduced] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  // 북극 하늘의 오로라와 바다에 떠다니는 빙산
+  useEffect(() => {
+    const g = globeRef.current;
+    if (!g) return;
+    const scene = g.scene();
+    const group = new THREE.Group();
+    const V = (lat: number, lng: number, alt: number) => {
+      const c = g.getCoords(lat, lng, alt);
+      return new THREE.Vector3(c.x, c.y, c.z);
+    };
+
+    // 오로라: 위쪽으로 갈수록 투명해지는 빛의 커튼이 천천히 일렁인다
+    const N = 80;
+    const ribbons = [
+      { lat: 70, from: -175, span: 200, c: ["#58f5b0", "#3bd6ff"], phase: 0 },
+      { lat: 73.5, from: 15, span: 170, c: ["#b88bff", "#ff8fd0"], phase: 2.1 },
+      { lat: 67, from: 120, span: 130, c: ["#7dffb3", "#58c7ff"], phase: 4.2 },
+    ].map((rb) => {
+      const pos = new Float32Array((N + 1) * 2 * 3);
+      const col = new Float32Array((N + 1) * 2 * 3);
+      const c0 = new THREE.Color(rb.c[0]);
+      const c1 = new THREE.Color(rb.c[1]);
+      for (let i = 0; i <= N; i++) {
+        const f = i / N;
+        const c = c0.clone().lerp(c1, f).multiplyScalar(Math.sin(Math.PI * f) * 0.95);
+        col.set([c.r, c.g, c.b], i * 6);
+        col.set([0, 0, 0], i * 6 + 3);
+      }
+      const idx: number[] = [];
+      for (let i = 0; i < N; i++) {
+        const a = i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      geo.setIndex(idx);
+      const mat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.6,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      return { rb, geo, pos, mat };
+    });
+    const drawAurora = (time: number) => {
+      for (const { rb, geo, pos } of ribbons) {
+        for (let i = 0; i <= N; i++) {
+          const f = i / N;
+          const lng = rb.from + rb.span * f;
+          const lat = rb.lat + 2.4 * Math.sin(f * 9 + time * 0.0006 + rb.phase);
+          const h = 0.06 + 0.015 * Math.sin(f * 5 + time * 0.0009);
+          const b = V(lat, lng, h);
+          const t = V(lat + 1.2, lng, h + 0.15 + 0.035 * Math.sin(f * 7 + time * 0.0011 + rb.phase));
+          pos.set([b.x, b.y, b.z], i * 6);
+          pos.set([t.x, t.y, t.z], i * 6 + 3);
+        }
+        geo.attributes.position.needsUpdate = true;
+      }
+    };
+
+    // 빙산: 섬과 겹치지 않는 바다에 흩어 둔다
+    const r = rng(7);
+    const near = (lat: number, lng: number) =>
+      ISLANDS.some((i) => {
+        const rad = Math.PI / 180;
+        const cos =
+          Math.sin(i.lat * rad) * Math.sin(lat * rad) + Math.cos(i.lat * rad) * Math.cos(lat * rad) * Math.cos((i.lng - lng) * rad);
+        return Math.acos(Math.min(1, cos)) / rad < (i.id === CHRISTMAS_ID ? 14 : 11);
+      });
+    const bergs: { m: THREE.Group; base: THREE.Vector3; up: THREE.Vector3; ph: number }[] = [];
+    for (let k = 0, tries = 0; k < 26 && tries < 400; tries++) {
+      const lat = 30 + r() * 45;
+      const lng = -180 + r() * 360;
+      if (near(lat, lng)) continue;
+      k++;
+      const m = new THREE.Group();
+      const body = new THREE.Mesh(G.ball, M.snow);
+      body.scale.set(1, 0.8, 0.55);
+      const foot = new THREE.Mesh(G.ball, M.ice);
+      foot.scale.set(1.25, 1.05, 0.25);
+      foot.position.z = -0.2;
+      m.add(foot, body);
+      m.scale.setScalar(0.7 + r() * 0.9);
+      const up = V(lat, lng, 0).normalize();
+      const base = V(lat, lng, 0.002);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), up);
+      m.rotateZ(r() * Math.PI * 2);
+      m.position.copy(base);
+      group.add(m);
+      bergs.push({ m, base, up, ph: r() * 6 });
+    }
+
+    scene.add(group);
+    drawAurora(0);
+    let raf = 0;
+    if (!reduced) {
+      const loop = (time: number) => {
+        drawAurora(time);
+        for (const b of bergs) b.m.position.copy(b.base).addScaledVector(b.up, 0.12 * Math.sin(time * 0.0012 + b.ph));
+        raf = requestAnimationFrame(loop);
+      };
+      raf = requestAnimationFrame(loop);
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      scene.remove(group);
+      for (const { geo, mat } of ribbons) {
+        geo.dispose();
+        mat.dispose();
+      }
+    };
+  }, [reduced]);
 
   // 처음 시점: 북극을 비스듬히 내려다보기
   useEffect(() => {
@@ -755,6 +1023,14 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
       ringMaxRadius={7}
       ringPropagationSpeed={2.5}
       ringRepeatPeriod={1400}
+      arcsData={arcs}
+      arcColor={arcColor}
+      arcAltitude={0.04}
+      arcStroke={0.35}
+      arcDashLength={0.05}
+      arcDashGap={0.035}
+      arcDashAnimateTime={reduced ? 0 : 6000}
+      arcsTransitionDuration={0}
     />
   );
 }
