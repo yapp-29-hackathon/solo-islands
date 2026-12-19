@@ -166,8 +166,8 @@ export const ISLANDS: Island[] = [
     group: "unknown",
     chip: "왜인지 모르겠어요",
     desc: "왜 솔로인지 본인도 모르는 섬. 아마 제일 붐빌 거예요.",
-    lat: 73,
-    lng: -110,
+    lat: 72,
+    lng: -123,
   },
 ];
 

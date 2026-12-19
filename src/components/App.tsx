@@ -18,6 +18,7 @@ import {
 } from "@/lib/world";
 import type { IslandStat } from "./GlobeView";
 import IslandScene from "./IslandScene";
+import { sleighSprite } from "./pixelArt";
 
 const GlobeView = dynamic(() => import("./GlobeView"), { ssr: false });
 
@@ -32,6 +33,9 @@ type Me = {
 };
 
 type Phase = "intro" | "loading" | "card" | "map";
+
+/** 산타 썰매가 지구본 위를 날아 섬에 닿기까지 걸리는 시간 */
+const FLIGHT_MS = 2600;
 const ME_KEY = "solo.me.v1";
 const NOEL_NAME = "노엘";
 
@@ -49,7 +53,7 @@ function NoelBox({ text, className = "" }: { text: string; className?: string })
   }, [text]);
   return (
     <div className={`noel-box ${className}`}>
-      <div className="noel-face">🧝</div>
+      <img className="noel-face" src="/img/noel-face.jpg" alt="섬지기 노엘" />
       <div className="min-w-0 flex-1">
         <div className="noel-name">NOEL</div>
         <p className="noel-text">
@@ -73,6 +77,16 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [room, setRoom] = useState<string | null>(null);
+  // 대피소에 들어갈 때: 지구본에서 썰매가 날아가는 동안은 방을 열지 않고, 도착하면 연다
+  const [flight, setFlight] = useState<{ from: string | null; to: string; key: number; ms: number } | null>(null);
+  useEffect(() => {
+    if (!flight) return;
+    const t = setTimeout(() => {
+      setRoom(flight.to);
+      setFlight(null);
+    }, flight.ms);
+    return () => clearTimeout(t);
+  }, [flight]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -100,7 +114,12 @@ export default function App() {
       .then(([list, c]) => {
         for (const r of list) seenResidents.current.add(r.id);
         setResidents(list);
-        setCounts(c);
+        // 개발 중 화면 확인용: ?demo 를 붙이면 모든 섬에 가짜 주민 수를 채운다 (운영 빌드에서는 동작하지 않음)
+        if (process.env.NODE_ENV !== "production" && new URLSearchParams(location.search).has("demo")) {
+          const fake: Record<string, number> = {};
+          SOLO_ISLANDS.forEach((i, k) => (fake[i.id] = 1 + ((k * 7) % 13)));
+          setCounts(fake);
+        } else setCounts(c);
       })
       .catch(() => setError("섬 정보를 불러오지 못했어요. 새로고침해 주세요."));
   }, [world]);
@@ -234,9 +253,12 @@ export default function App() {
   );
 
   const enterRoom = (id: string) => {
-    setRoom(id);
+    // 출발지: 지금 있던 대피소 → 없으면 산타가 사는 크리스마스섬 → 크리스마스섬으로 갈 땐 내 섬
+    const from = room ?? (id === CHRISTMAS_ID ? (me?.islandId ?? null) : CHRISTMAS_ID);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setRoom(null);
     setSelectedId(null);
-    setFocusId(id);
+    setFlight({ from: from === id ? null : from, to: id, key: Date.now(), ms: reduced ? 300 : FLIGHT_MS });
   };
 
   const send = async (body: string) => {
@@ -309,7 +331,8 @@ export default function App() {
           myIslandId={me?.islandId ?? null}
           selectedId={selectedId ?? room}
           focusId={focusId}
-          autoRotate={!selectedId && !room && phase === "map"}
+          autoRotate={!selectedId && !room && !flight && phase === "map"}
+          flight={flight}
           onSelect={(id) => {
             if (phase !== "map") return;
             setSelectedId(id);
@@ -415,6 +438,8 @@ export default function App() {
         />
       )}
 
+      {flight && <Flight key={flight.key} islandId={flight.to} />}
+
       {world?.mode === "local" && (
         <div className="absolute bottom-2 left-2 z-10 bg-black/40 px-2 py-1 text-[10px] text-white/60">
           로컬 모드 (같은 브라우저 탭끼리만 연결)
@@ -441,18 +466,22 @@ function Intro({
   const ready = chips.length > 0 || text.trim().length > 0;
 
   return (
-    <div className="overlay">
-      <div className="card w-full max-w-xl">
-        <p className="text-xs font-semibold tracking-[0.2em] text-amber-300">입국 신청서</p>
+    <div className="overlay intro">
+      <div className="intro-art" aria-hidden />
+      <div className="intro-col">
+        <span className="alert-badge">🚨 전국에 커플주의보 발령</span>
+        <h1 className="intro-title">크리스마스 솔로 제도</h1>
         <NoelBox
-          className="mt-3"
+          className="mt-4"
           text="안녕, 나는 북극의 섬지기 노엘이야. 올해도 혼자인 이유를 들려주면, 같은 이유를 가진 솔로들의 섬으로 안내할게!"
         />
-        <p className="mt-3 text-sm text-white/70">
-          지금까지 {population}명이 북극의 섬으로 떠났어요. 섬에 가면 같은 섬 사람들과 이야기할 수 있어요.
+        <p className="mt-3 text-sm text-white/75">
+          지금까지 <b className="text-amber-300">{population}명</b>이 북극의 섬으로 대피했어요. 섬에 가면 같은 섬
+          사람들과 이야기할 수 있어요.
         </p>
 
-        <div className="mt-5 flex flex-wrap gap-2">
+        <p className="mt-5 text-xs font-semibold tracking-[0.2em] text-amber-300">입국 신청서 · 왜 혼자야?</p>
+        <div className="intro-chips mt-2 flex flex-wrap gap-2">
           {SOLO_ISLANDS.map((i) => (
             <button
               key={i.id}
@@ -465,18 +494,18 @@ function Intro({
           ))}
         </div>
 
-        <label className="mt-5 block text-sm font-semibold text-white/80">직접 쓰기 (선택)</label>
+        <label className="mt-4 block text-sm font-semibold text-white/80">직접 쓰기 (선택)</label>
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value.slice(0, 200))}
           placeholder="예) 회사-집-회사-집… 마지막 설렘이 언제였는지 기억이 안 나요"
-          rows={3}
-          className="mt-2 w-full resize-none border border-white/15 bg-white/10 p-3 text-base outline-none placeholder:text-white/40 focus:border-amber-300"
+          rows={2}
+          className="mt-2 w-full resize-none border-2 border-white/25 bg-[#0b1230]/70 p-3 text-base outline-none placeholder:text-white/40 focus:border-amber-300"
         />
         <div className="mt-1 text-right text-xs text-white/40">{text.length}/200</div>
 
-        <button disabled={!ready} onClick={() => onSubmit(chips, text)} className="primary-btn mt-4 w-full">
-          📮 사연 남기기
+        <button disabled={!ready} onClick={() => onSubmit(chips, text)} className="primary-btn mt-3 w-full">
+          💌 노엘에게 사연 남기기
         </button>
         <button onClick={onBrowse} className="mt-3 w-full text-sm text-white/60 underline-offset-4 hover:underline">
           먼저 지도만 구경할래요
@@ -486,11 +515,34 @@ function Intro({
   );
 }
 
+/** 받침에 따라 '으로/로'를 고른다 (ㄹ 받침은 '로') */
+function toward(name: string) {
+  const code = name.charCodeAt(name.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return `${name}(으)로`;
+  const jong = code % 28;
+  return `${name}${jong === 0 || jong === 8 ? "로" : "으로"}`;
+}
+
+function Flight({ islandId }: { islandId: string }) {
+  const island = ISLAND_BY_ID[islandId];
+  return (
+    <div className="flight" role="status">
+      <p className="flight-text">
+        🎅 산타 썰매 타고{" "}
+        <b>
+          {island.emoji} {toward(island.name)}
+        </b>{" "}
+        가는 중…
+      </p>
+    </div>
+  );
+}
+
 function Loading() {
   return (
     <div className="overlay">
       <div className="text-center">
-        <div className="sleigh text-6xl">🛷</div>
+        <img className="sleigh mx-auto w-56" src={sleighSprite("#e8b94a").src} alt="" style={{ imageRendering: "pixelated" }} />
         <p className="mt-4 text-lg font-bold">노엘이 사연을 읽는 중…</p>
         <p className="mt-1 text-sm text-white/60">딱 맞는 섬을 찾고 있어요</p>
       </div>

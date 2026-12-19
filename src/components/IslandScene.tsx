@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { CHRISTMAS_ID, ISLAND_BY_ID, islandColor } from "@/lib/islands";
 import type { ChatMessage, MovePayload, PresenceUser } from "@/lib/world";
+import { GROUND_H, GROUND_W, SPRITES, groundRects, type Sprite } from "./pixelArt";
 
 /* ---------------- 픽셀 캐릭터 ---------------- */
 
@@ -73,7 +74,10 @@ const NOEL_SPRITE = spriteUrl([...NOEL_TOP, ...LEGS[0]], "#c8402f", "#2a8a5a");
 
 /* ---------------- 섬 바닥 ---------------- */
 
-const FLOOR = { cx: 0.5, cy: 0.64, rx: 0.45, ry: 0.27 };
+// 아래쪽은 대화 입력창이 가리므로 섬은 화면 가운데보다 조금 아래까지만 둔다
+const FLOOR = { cx: 0.5, cy: 0.6, rx: 0.45, ry: 0.245 };
+/** 소품·노엘 자리는 처음 잡은 바닥(cy 0.64, ry 0.27) 기준이라 지금 바닥에 맞게 옮긴다 */
+const fy = (y: number) => FLOOR.cy + (y - 0.64) * (FLOOR.ry / 0.27);
 function clampToFloor(x: number, y: number) {
   const dx = (x - FLOOR.cx) / FLOOR.rx;
   const dy = (y - FLOOR.cy) / FLOOR.ry;
@@ -142,7 +146,7 @@ export default function IslandScene({
   const bubbles = useRef(new Map<string, Bubble>());
   const seenIds = useRef(new Set<string>());
   const enteredAt = useRef(0);
-  const noelPos = isHub ? { x: 0.6, y: 0.5 } : { x: 0.36, y: 0.5 };
+  const noelPos = isHub ? { x: 0.6, y: fy(0.55) } : { x: 0.36, y: fy(0.53) };
 
   // 방이 바뀌면 초기화
   useEffect(() => {
@@ -362,52 +366,86 @@ export default function IslandScene({
   }
   actors.sort((a, b) => a.y - b.y);
 
-  const props = isHub
+  // 소품: x·y는 발이 닿는 자리(화면 비율), w는 너비(화면 단위 --u의 배수)
+  type Prop = { s: Sprite; x: number; y: number; w: number; glow?: "lamp" | "fire" };
+  const fire = SPRITES.fire[frame];
+  const props: Prop[] = isHub
     ? [
-        { e: "🎄", x: 0.5, y: 0.46, s: 130 },
-        { e: "🎁", x: 0.44, y: 0.5, s: 34 },
-        { e: "🎁", x: 0.56, y: 0.51, s: 30 },
-        { e: "🛷", x: 0.2, y: 0.62, s: 50 },
-        { e: "🦌", x: 0.8, y: 0.6, s: 54 },
-        { e: "🌲", x: 0.13, y: 0.72, s: 48 },
-        { e: "🌲", x: 0.88, y: 0.74, s: 52 },
-        { e: "🔥", x: 0.7, y: 0.8, s: 34 },
+        { s: SPRITES.bigTree, x: 0.5, y: 0.54, w: 15 },
+        { s: SPRITES.giftRed, x: 0.44, y: 0.555, w: 3 },
+        { s: SPRITES.giftBlue, x: 0.555, y: 0.56, w: 2.6 },
+        { s: SPRITES.giftRed, x: 0.53, y: 0.575, w: 2.2 },
+        { s: SPRITES.cabin, x: 0.25, y: 0.53, w: 15 },
+        { s: SPRITES.cabin, x: 0.76, y: 0.52, w: 13 },
+        { s: SPRITES.tree, x: 0.13, y: 0.63, w: 6 },
+        { s: SPRITES.tree, x: 0.36, y: 0.44, w: 5 },
+        { s: SPRITES.tree, x: 0.64, y: 0.44, w: 5.4 },
+        { s: SPRITES.tree, x: 0.88, y: 0.64, w: 6.4 },
+        { s: SPRITES.tree, x: 0.17, y: 0.76, w: 6.6 },
+        { s: SPRITES.tree, x: 0.84, y: 0.77, w: 6 },
+        { s: SPRITES.lamp, x: 0.39, y: 0.63, w: 2.4, glow: "lamp" },
+        { s: SPRITES.lamp, x: 0.61, y: 0.63, w: 2.4, glow: "lamp" },
+        { s: SPRITES.lamp, x: 0.43, y: 0.86, w: 2.4, glow: "lamp" },
+        { s: SPRITES.lamp, x: 0.57, y: 0.86, w: 2.4, glow: "lamp" },
+        { s: SPRITES.snowman, x: 0.7, y: 0.66, w: 4.2 },
+        { s: fire, x: 0.3, y: 0.78, w: 4.6, glow: "fire" },
       ]
     : [
-        { e: island.emoji, x: 0.24, y: 0.52, s: 64 },
-        { e: island.emoji, x: 0.78, y: 0.56, s: 52 },
-        { e: "🌲", x: 0.14, y: 0.68, s: 50 },
-        { e: "🌲", x: 0.86, y: 0.7, s: 46 },
-        { e: "🛷", x: 0.62, y: 0.46, s: 40 },
-        { e: "🔥", x: 0.5, y: 0.78, s: 32 },
+        { s: SPRITES.cabin, x: 0.5, y: 0.5, w: 16 },
+        { s: SPRITES.tree, x: 0.31, y: 0.45, w: 5.4 },
+        { s: SPRITES.tree, x: 0.69, y: 0.45, w: 5 },
+        { s: SPRITES.tree, x: 0.2, y: 0.54, w: 6 },
+        { s: SPRITES.tree, x: 0.81, y: 0.55, w: 6.2 },
+        { s: SPRITES.tree, x: 0.12, y: 0.66, w: 6.6 },
+        { s: SPRITES.tree, x: 0.89, y: 0.67, w: 6 },
+        { s: SPRITES.tree, x: 0.18, y: 0.78, w: 6.4 },
+        { s: SPRITES.lamp, x: 0.4, y: 0.62, w: 2.4, glow: "lamp" },
+        { s: SPRITES.lamp, x: 0.6, y: 0.62, w: 2.4, glow: "lamp" },
+        { s: SPRITES.lamp, x: 0.43, y: 0.86, w: 2.4, glow: "lamp" },
+        { s: SPRITES.lamp, x: 0.57, y: 0.86, w: 2.4, glow: "lamp" },
+        { s: SPRITES.snowman, x: 0.74, y: 0.74, w: 4.2 },
+        { s: SPRITES.giftRed, x: 0.57, y: 0.52, w: 2.4 },
+        { s: fire, x: 0.3, y: 0.76, w: 4.6, glow: "fire" },
       ];
+  // 섬마다 모양이 조금씩 다른 바닥 그림
+  const ground = useMemo(() => groundRects(hash(room) + 7, islandColor(island), FLOOR), [room, island]);
 
   const log = messages.slice(-6);
   const other = isHub ? me?.islandId : CHRISTMAS_ID;
-  const color = islandColor(island);
 
   return (
     <div ref={sceneRef} className="scene" onPointerDown={onPointerDown}>
       <div className="scene-aurora" />
       <div className="scene-sea" />
-      <div
-        className="scene-floor"
-        style={{
-          left: `${(FLOOR.cx - FLOOR.rx) * 100}%`,
-          top: `${(FLOOR.cy - FLOOR.ry) * 100}%`,
-          width: `${FLOOR.rx * 200}%`,
-          height: `${FLOOR.ry * 200}%`,
-          ["--cliff" as string]: color,
-        }}
+      <svg
+        className="scene-ground"
+        viewBox={`0 0 ${GROUND_W} ${GROUND_H}`}
+        preserveAspectRatio="none"
+        shapeRendering="crispEdges"
+        aria-hidden
+        dangerouslySetInnerHTML={{ __html: ground }}
       />
+
+      {/* 섬 팻말 */}
+      {!isHub && (
+        <div className="scene-sign" style={{ left: "66%", top: `${fy(0.53) * 100}%`, zIndex: Math.round(fy(0.53) * 1000) }}>
+          <span>{island.emoji}</span>
+          {island.name}
+        </div>
+      )}
 
       {props.map((p, i) => (
         <div
           key={i}
-          className="scene-prop"
-          style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, fontSize: p.s, zIndex: Math.round(p.y * 1000) }}
+          className={`scene-prop ${p.glow ? `glow-${p.glow}` : ""}`}
+          style={{
+            left: `${p.x * 100}%`,
+            top: `${fy(p.y) * 100}%`,
+            width: `calc(var(--u) * ${p.w})`,
+            zIndex: Math.round(fy(p.y) * 1000),
+          }}
         >
-          {p.e}
+          <img alt="" src={p.s.src} draggable={false} style={{ aspectRatio: `${p.s.w} / ${p.s.h}` }} />
         </div>
       ))}
 
