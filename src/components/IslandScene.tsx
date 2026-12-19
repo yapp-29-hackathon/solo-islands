@@ -4,80 +4,13 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { CHRISTMAS_ID, ISLAND_BY_ID, islandColor } from "@/lib/islands";
 import type { ChatMessage, MovePayload, PresenceUser } from "@/lib/world";
-import { SPRITES, groundGrid, groundRects, type Sprite } from "./pixelArt";
-
-/* ---------------- 픽셀 캐릭터 ---------------- */
-
-const BODY_TOP = [
-  "....RRRR....",
-  "...RRRRRR.W.",
-  "..RRRRRRRRW.",
-  "..WWWWWWWW..",
-  "..SSSSSSSS..",
-  "..SKSSSSKS..",
-  "..SSSSSSSS..",
-  "...SSSSSS...",
-  "..BBBBBBBB..",
-  ".SBBBBBBBBS.",
-  ".SBBGGGGBBS.",
-  "..BBBBBBBB..",
-];
-const LEGS = [
-  ["..LL....LL..", ".DDD....DDD."],
-  ["...LL..LL...", "..DDD..DDD.."],
-];
-const NOEL_TOP = [
-  "....HHHH....",
-  "...HHHHHH.Y.",
-  "..HHHHHHHHY.",
-  "..WWWWWWWW..",
-  ".YYSSSSSSYY.",
-  ".YSKSSSSKSY.",
-  ".YSSSSSSSSY.",
-  ".YYSSSSSSYY.",
-  "..RRWWWWRR..",
-  ".SRRRRRRRRS.",
-  ".SRRYYYYRRS.",
-  "..RRRRRRRR..",
-];
-
-function spriteUrl(rows: string[], body: string, hat = "#c8402f") {
-  const colors: Record<string, string> = {
-    R: hat,
-    W: "#fff4dc",
-    S: "#f6d2b0",
-    K: "#0b1230",
-    B: body,
-    G: "#e8b94a",
-    L: "#2b2f4a",
-    D: "#0b1230",
-    H: "#2a8a5a",
-    Y: "#e8b94a",
-  };
-  let rects = "";
-  rows.forEach((row, y) =>
-    [...row].forEach((c, x) => {
-      if (colors[c]) rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${colors[c]}"/>`;
-    }),
-  );
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 14" shape-rendering="crispEdges">${rects}</svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
-
-const spriteCache = new Map<string, string>();
-function avatarSprite(color: string, frame: 0 | 1) {
-  const k = `${color}-${frame}`;
-  if (!spriteCache.has(k)) spriteCache.set(k, spriteUrl([...BODY_TOP, ...LEGS[frame]], color));
-  return spriteCache.get(k)!;
-}
-const NOEL_SPRITE = spriteUrl([...NOEL_TOP, ...LEGS[0]], "#c8402f", "#2a8a5a");
+import { TEAM, groundGrid, groundRects, landmarkSprite, type Sprite } from "./pixelArt";
 
 /* ---------------- 섬 바닥 ---------------- */
 
 // 아래쪽은 대화 입력창이 가리므로 섬은 화면 가운데보다 조금 아래까지만 둔다
 const FLOOR = { cx: 0.5, cy: 0.6, rx: 0.45, ry: 0.245 };
-/** 소품·노엘 자리는 처음 잡은 바닥(cy 0.64, ry 0.27) 기준이라 지금 바닥에 맞게 옮긴다 */
-const fy = (y: number) => FLOOR.cy + (y - 0.64) * (FLOOR.ry / 0.27);
+
 /**
  * 위치(x·y)는 모든 기기가 같은 기준 바닥(FLOOR) 좌표로 주고받는다.
  * 세로로 긴 화면에서는 섬이 길쭉해지지 않도록 화면에 그릴 때만 세로를 줄인다.
@@ -169,7 +102,7 @@ export default function IslandScene({
   const bubbles = useRef(new Map<string, Bubble>());
   const seenIds = useRef(new Set<string>());
   const enteredAt = useRef(0);
-  const noelPos = isHub ? { x: 0.6, y: fy(0.55) } : { x: 0.36, y: fy(0.53) };
+  const noelPos = isHub ? { x: 0.61, y: 0.6 } : { x: 0.33, y: 0.57 };
 
   // 방이 바뀌면 초기화
   useEffect(() => {
@@ -342,7 +275,9 @@ export default function IslandScene({
   };
 
   const now = performance.now();
-  const frame = (Math.floor(now / 180) % 2) as 0 | 1;
+  const walkFrame = (1 + (Math.floor(now / 150) % 2)) as 1 | 2;
+  // 노엘·물범은 가끔 눈을 깜빡인다
+  const idleFrame = (Math.floor(now / 180) % 22 === 0 ? 2 : Math.floor(now / 700) % 2) as 0 | 1 | 2;
   const bubbleFor = (name: string) => {
     const b = bubbles.current.get(name);
     if (!b || now < b.at - 1500 || now - Math.max(b.at, 0) > BUBBLE_MS) return null;
@@ -390,48 +325,64 @@ export default function IslandScene({
   }
   actors.sort((a, b) => a.y - b.y);
 
-  // 소품: x·y는 발이 닿는 자리(화면 비율), w는 너비(화면 단위 --u의 배수)
-  type Prop = { s: Sprite; x: number; y: number; w: number; glow?: "lamp" | "fire" };
-  const fire = SPRITES.fire[frame];
+  // 소품: x·y는 발이 닿는 자리(기준 바닥 좌표), k는 크기 배수. 그림은 팀원 버전과 같은 것을 쓴다.
+  type Prop = {
+    s: Sprite;
+    x: number;
+    y: number;
+    k?: number;
+    /** 세로 화면에서는 줄여야 하는 큰 건물 */
+    big?: boolean;
+    glow?: "lamp" | "fire";
+    /** 같은 자리의 다른 소품 위에 그릴 때 */
+    lift?: number;
+    /** 그림 칸 수만큼 위로 올린다 */
+    dy?: number;
+    kind?: "lodge" | "landmark";
+  };
+  const landmark = landmarkSprite(room);
+  const pines: [number, number, number][] = isHub
+    ? [[0.1, 0.62, 1.3], [0.16, 0.51, 1.1], [0.36, 0.42, 0.95], [0.64, 0.42, 1], [0.9, 0.63, 1.3], [0.85, 0.5, 1.1], [0.14, 0.76, 1.2], [0.86, 0.76, 1.15]]
+    : [[0.1, 0.62, 1.3], [0.17, 0.52, 1.1], [0.26, 0.44, 1], [0.9, 0.64, 1.3], [0.85, 0.5, 1.1], [0.7, 0.43, 1], [0.14, 0.76, 1.2], [0.87, 0.77, 1.1]];
+  const common: Prop[] = [
+    ...pines.map(([x, y, size], i): Prop => ({ s: TEAM.pine(i + 1 + (hash(room) % 5), size), x, y })),
+    { s: TEAM.lamp(), x: 0.4, y: 0.66, glow: "lamp" },
+    { s: TEAM.lamp(), x: 0.6, y: 0.66, glow: "lamp" },
+    { s: TEAM.lamp(), x: 0.44, y: 0.81, glow: "lamp" },
+    { s: TEAM.lamp(), x: 0.56, y: 0.81, glow: "lamp" },
+    { s: TEAM.firePit(), x: 0.28, y: 0.745, glow: "fire" },
+    { s: TEAM.flame(Math.floor(now / 160)), x: 0.28, y: 0.745, lift: 3, dy: 5 },
+    { s: TEAM.logSeat(), x: 0.235, y: 0.75 },
+    { s: TEAM.logSeat(), x: 0.325, y: 0.752 },
+    { s: TEAM.logSeat(), x: 0.28, y: 0.775 },
+    { s: TEAM.bench(), x: 0.71, y: 0.71 },
+    { s: TEAM.bush(2), x: 0.2, y: 0.67 },
+    { s: TEAM.bush(5), x: 0.8, y: 0.66 },
+    { s: TEAM.candyCane(), x: 0.465, y: 0.835 },
+    { s: TEAM.candyCane(), x: 0.535, y: 0.835 },
+  ];
   const props: Prop[] = isHub
     ? [
-        { s: SPRITES.bigTree, x: 0.5, y: 0.54, w: 15 },
-        { s: SPRITES.giftRed, x: 0.44, y: 0.555, w: 3 },
-        { s: SPRITES.giftBlue, x: 0.555, y: 0.56, w: 2.6 },
-        { s: SPRITES.giftRed, x: 0.53, y: 0.575, w: 2.2 },
-        { s: SPRITES.cabin, x: 0.25, y: 0.53, w: 15 },
-        { s: SPRITES.cabin, x: 0.76, y: 0.52, w: 13 },
-        { s: SPRITES.tree, x: 0.13, y: 0.63, w: 6 },
-        { s: SPRITES.tree, x: 0.36, y: 0.44, w: 5 },
-        { s: SPRITES.tree, x: 0.64, y: 0.44, w: 5.4 },
-        { s: SPRITES.tree, x: 0.88, y: 0.64, w: 6.4 },
-        { s: SPRITES.tree, x: 0.17, y: 0.76, w: 6.6 },
-        { s: SPRITES.tree, x: 0.84, y: 0.77, w: 6 },
-        { s: SPRITES.lamp, x: 0.39, y: 0.63, w: 2.4, glow: "lamp" },
-        { s: SPRITES.lamp, x: 0.61, y: 0.63, w: 2.4, glow: "lamp" },
-        { s: SPRITES.lamp, x: 0.43, y: 0.86, w: 2.4, glow: "lamp" },
-        { s: SPRITES.lamp, x: 0.57, y: 0.86, w: 2.4, glow: "lamp" },
-        { s: SPRITES.snowman, x: 0.7, y: 0.66, w: 4.2 },
-        { s: fire, x: 0.3, y: 0.78, w: 4.6, glow: "fire" },
+        ...common,
+        { s: TEAM.bigTree(), x: 0.5, y: 0.57, k: 1.5, big: true },
+        { s: TEAM.gifts(), x: 0.45, y: 0.585 },
+        { s: TEAM.gifts(), x: 0.555, y: 0.59 },
+        { s: TEAM.lodge(), x: 0.25, y: 0.53, k: 0.72, big: true, kind: "lodge" },
+        { s: TEAM.booth(), x: 0.77, y: 0.54 },
+        { s: TEAM.board(), x: 0.67, y: 0.5 },
+        { s: TEAM.snowman(), x: 0.68, y: 0.63 },
+        { s: TEAM.mailbox(), x: 0.36, y: 0.6 },
       ]
     : [
-        { s: SPRITES.cabin, x: 0.5, y: 0.5, w: 16 },
-        { s: SPRITES.tree, x: 0.31, y: 0.45, w: 5.4 },
-        { s: SPRITES.tree, x: 0.69, y: 0.45, w: 5 },
-        { s: SPRITES.tree, x: 0.2, y: 0.54, w: 6 },
-        { s: SPRITES.tree, x: 0.81, y: 0.55, w: 6.2 },
-        { s: SPRITES.tree, x: 0.12, y: 0.66, w: 6.6 },
-        { s: SPRITES.tree, x: 0.89, y: 0.67, w: 6 },
-        { s: SPRITES.tree, x: 0.18, y: 0.78, w: 6.4 },
-        { s: SPRITES.lamp, x: 0.4, y: 0.62, w: 2.4, glow: "lamp" },
-        { s: SPRITES.lamp, x: 0.6, y: 0.62, w: 2.4, glow: "lamp" },
-        { s: SPRITES.lamp, x: 0.43, y: 0.86, w: 2.4, glow: "lamp" },
-        { s: SPRITES.lamp, x: 0.57, y: 0.86, w: 2.4, glow: "lamp" },
-        { s: SPRITES.snowman, x: 0.74, y: 0.74, w: 4.2 },
-        { s: SPRITES.giftRed, x: 0.57, y: 0.52, w: 2.4 },
-        { s: fire, x: 0.3, y: 0.76, w: 4.6, glow: "fire" },
+        ...common,
+        { s: TEAM.lodge(), x: 0.5, y: 0.52, k: 0.9, big: true, kind: "lodge" },
+        ...(landmark ? [{ s: landmark, x: 0.76, y: 0.59, k: 1.6, kind: "landmark" } satisfies Prop] : []),
+        { s: TEAM.snowman(), x: 0.63, y: 0.6 },
+        { s: TEAM.mailbox(), x: 0.38, y: 0.59 },
+        { s: TEAM.gifts(), x: 0.59, y: 0.55 },
       ];
-  // 섬마다 모양이 조금씩 다른 바닥 그림
+  const bigScale = view.k < 1 ? 0.66 : 1;
+
   const grid = useMemo(() => groundGrid(view.aspect), [view.aspect]);
   const ground = useMemo(
     () => groundRects(hash(room) + 7, islandColor(island), { ...FLOOR, cy: view.cy, ry: view.ry }, grid),
@@ -454,28 +405,42 @@ export default function IslandScene({
         dangerouslySetInnerHTML={{ __html: ground }}
       />
 
-      {/* 섬 팻말 */}
-      {!isHub && (
-        <div className="scene-sign" style={{ left: "66%", top: `${sy(fy(0.53)) * 100}%`, zIndex: Math.round(fy(0.53) * 1000) }}>
-          <span>{island.emoji}</span>
-          {island.name}
-        </div>
-      )}
+      <div className="scene-snow" aria-hidden />
 
-      {props.map((p, i) => (
-        <div
-          key={i}
-          className={`scene-prop ${p.glow ? `glow-${p.glow}` : ""}`}
-          style={{
-            left: `${p.x * 100}%`,
-            top: `${sy(fy(p.y)) * 100}%`,
-            width: `calc(var(--u) * ${p.w})`,
-            zIndex: Math.round(fy(p.y) * 1000),
-          }}
-        >
-          <img alt="" src={p.s.src} draggable={false} style={{ aspectRatio: `${p.s.w} / ${p.s.h}` }} />
-        </div>
-      ))}
+      {props.map((p, i) => {
+        const k = (p.k ?? 1) * (p.big ? bigScale : 1);
+        return (
+          <div
+            key={i}
+            className={`scene-prop ${p.glow ? `glow-${p.glow}` : ""} ${p.kind ? `prop-${p.kind}` : ""}`}
+            style={{
+              left: `${p.x * 100}%`,
+              top: `${sy(p.y) * 100}%`,
+              width: `calc(var(--t) * ${(p.s.w * k).toFixed(1)})`,
+              zIndex: Math.round(p.y * 1000) + (p.lift ?? 0),
+              marginTop: p.dy ? `calc(var(--t) * ${-p.dy})` : undefined,
+              ["--k" as string]: k,
+            }}
+          >
+            <img alt="" src={p.s.src} draggable={false} style={{ aspectRatio: `${p.s.w} / ${p.s.h}` }} />
+            {p.kind === "lodge" && (
+              <>
+                <span className="lodge-sign">
+                  {island.emoji} {island.name}
+                </span>
+                <span className="smoke" />
+                <span className="smoke" />
+                <span className="smoke" />
+              </>
+            )}
+          </div>
+        );
+      })}
+
+      {/* 눈밭을 어슬렁거리는 물범 */}
+      <div className="scene-prop seal-walk" style={{ top: `${sy(0.8) * 100}%`, width: "calc(var(--t) * 24)", zIndex: 800 }}>
+        <img alt="" src={TEAM.seal(idleFrame).src} draggable={false} />
+      </div>
 
       {actors.map((a) => {
         const say = bubbleFor(a.nickname);
@@ -498,8 +463,12 @@ export default function IslandScene({
             {a.noel && noelBusy && <div className="say say-noel">…</div>}
             <img
               alt=""
-              src={a.noel ? NOEL_SPRITE : avatarSprite(a.color, a.moving ? frame : 0)}
-              className={`sprite ${a.moving ? "walk" : ""}`}
+              src={
+                a.noel
+                  ? TEAM.keeper(idleFrame).src
+                  : TEAM.avatar(hash(a.key) % 9973, a.color, a.moving ? walkFrame : 0).src
+              }
+              className={`sprite ${a.moving ? "walk" : ""} ${a.noel ? "sprite-noel" : ""}`}
               style={{ transform: `scaleX(${a.dir})` }}
               draggable={false}
             />
@@ -533,7 +502,7 @@ export default function IslandScene({
       <div data-ui className="scene-bottom">
         <div className="chatlog">
           {log.length === 0 ? (
-            <div className="text-white/50">WASD·방향키로 움직이고, Enter로 말해요.</div>
+            <div className="text-white/50">WASD·방향키로 움직이고, Enter로 말해요. 말하고 나면 바로 다시 움직일 수 있어요.</div>
           ) : (
             log.map((m) => (
               <div key={m.id} className="truncate">
@@ -550,6 +519,8 @@ export default function IslandScene({
             className="chat-input"
             onSubmit={(e) => {
               e.preventDefault();
+              // 말하고 나면(빈 채로 Enter를 눌러도) 입력창에서 나와 바로 다시 움직일 수 있게 한다
+              inputRef.current?.blur();
               if (!text.trim()) return;
               onSend(text);
               setText("");

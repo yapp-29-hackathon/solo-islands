@@ -1,3 +1,5 @@
+import * as art from "@/lib/teamArt";
+
 /**
  * 대피소(광장)에 쓰는 픽셀 그림. 그림 파일 없이 사각형만으로 그린다.
  * 소품은 data URL SVG로, 섬 바닥은 <svg> 안에 넣을 사각형 문자열로 돌려준다.
@@ -5,8 +7,25 @@
 
 class Pixels {
   private out: string[] = [];
+  private rects: [number, number, number, number, string][] = [];
   r(x: number, y: number, w: number, h: number, c: string) {
-    if (w > 0 && h > 0) this.out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`);
+    if (w > 0 && h > 0) {
+      this.out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`);
+      this.rects.push([x, y, w, h, c]);
+    }
+  }
+  /** 팀 그림과 같은 어두운 외곽선을 두른 스프라이트로 만든다 (브라우저에서만) */
+  outlined(w: number, h: number): Sprite {
+    const c = art.outline(
+      art.mk(w, h, (R: (c: string, x: number, y: number, w: number, h: number) => void) => {
+        for (const [x, y, rw, rh, col] of this.rects) R(col, x, y, rw, rh);
+      }),
+    );
+    return { src: c.toDataURL(), w: c.width, h: c.height };
+  }
+  /** 사각형 말고 다른 조각(클래스가 붙은 사각형 등)을 그대로 넣는다 */
+  raw(svg: string) {
+    this.out.push(svg);
   }
   inner() {
     return this.out.join("");
@@ -193,6 +212,302 @@ function makeGift(box: string, lid: string): Sprite {
   return { src: p.url(9, 9), w: 9, h: 9 };
 }
 
+/* ---------------- 섬마다 다른 랜드마크 ---------------- */
+
+const PINK = "#f9a8d4";
+const SKY = "#7dd3fc";
+const SKIN = "#f6d2b0";
+const HAIR = "#3b2a20";
+const STONE = "#9aa3b5";
+
+const LANDMARK_DRAW: Record<string, () => Sprite> = {
+  // 무인도: 눈 맞은 야자수와 구조 깃발
+  muindo() {
+    const p = new Pixels();
+    p.r(11, 12, 2, 15, "#8a5a3a");
+    for (const y of [14, 18, 22]) p.r(11, y, 2, 1, WOOD_DEEP);
+    p.r(10, 4, 4, 2, "#2f9a62");
+    p.r(8, 6, 8, 2, "#2f9a62");
+    p.r(5, 8, 14, 2, "#1f7a4d");
+    p.r(3, 10, 4, 2, "#1f7a4d");
+    p.r(17, 10, 4, 2, "#1f7a4d");
+    p.r(2, 12, 2, 2, "#14553a");
+    p.r(20, 12, 2, 2, "#14553a");
+    p.r(10, 4, 4, 1, SNOW);
+    p.r(6, 8, 5, 1, SNOW);
+    p.r(14, 8, 4, 1, SNOW);
+    p.r(10, 10, 2, 2, WOOD_DEEP);
+    p.r(13, 10, 2, 2, WOOD_DEEP);
+    p.r(19, 16, 1, 11, INK);
+    p.r(20, 16, 5, 4, RED);
+    p.r(22, 17, 1, 2, SNOW);
+    p.r(8, 27, 9, 1, SNOW_SHADE);
+    return p.outlined(26, 28);
+  },
+  // 바쁘섬: 밤늦게까지 불 켜진 사무실
+  bappeu() {
+    const p = new Pixels();
+    p.r(9, 0, 1, 3, INK);
+    p.r(9, 0, 1, 1, RED);
+    p.r(1, 3, 18, 1, SNOW);
+    p.r(2, 4, 16, 27, "#51607f");
+    p.r(15, 4, 3, 27, "#3f4c68");
+    for (let i = 0; i < 6; i++)
+      for (let c = 0; c < 3; c++) p.r(4 + c * 4, 6 + i * 4, 3, 2, (i * 3 + c) % 4 !== 1 ? LIGHT : "#2b3350");
+    p.r(8, 28, 4, 3, INK);
+    p.r(0, 31, 20, 1, SNOW_SHADE);
+    return p.outlined(20, 32);
+  },
+  // 돈없섬: 금이 간 텅 빈 돼지 저금통
+  doneops() {
+    const p = new Pixels();
+    const body = "#f4a6c0";
+    const dark = "#e58aa8";
+    p.r(6, 2, 3, 3, dark);
+    p.r(6, 4, 10, 1, body);
+    p.r(4, 5, 14, 9, body);
+    p.r(3, 7, 16, 5, body);
+    p.r(18, 8, 3, 4, dark);
+    p.r(20, 9, 1, 1, INK);
+    p.r(15, 7, 1, 1, INK);
+    p.r(6, 14, 2, 3, dark);
+    p.r(13, 14, 2, 3, dark);
+    p.r(9, 4, 4, 1, INK);
+    p.r(2, 8, 1, 2, dark);
+    p.r(10, 6, 1, 2, "#c96a8c");
+    p.r(11, 8, 1, 2, "#c96a8c");
+    p.r(10, 10, 1, 2, "#c96a8c");
+    p.r(5, 9, 3, 2, SNOW);
+    p.r(3, 17, 16, 1, SNOW_SHADE);
+    return p.outlined(22, 18);
+  },
+  // 안나가섬: 이불 밖은 위험해
+  annaga() {
+    const p = new Pixels();
+    const quilt = "#7d8fe0";
+    p.r(12, 1, 3, 1, SNOW);
+    p.r(13, 2, 1, 1, SNOW);
+    p.r(12, 3, 3, 1, SNOW);
+    p.r(17, 0, 2, 1, SNOW);
+    p.r(17, 1, 1, 1, SNOW);
+    p.r(1, 4, 3, 12, WOOD_DEEP);
+    p.r(1, 13, 24, 3, WOOD);
+    p.r(2, 16, 2, 3, WOOD_DEEP);
+    p.r(22, 16, 2, 3, WOOD_DEEP);
+    p.r(4, 11, 20, 2, SNOW);
+    p.r(4, 8, 5, 3, SNOW);
+    p.r(6, 6, 3, 3, SKIN);
+    p.r(6, 5, 3, 1, HAIR);
+    p.r(10, 6, 11, 1, quilt);
+    p.r(9, 7, 15, 6, quilt);
+    p.r(9, 7, 15, 1, "#a3b1f2");
+    for (const [x, y] of [[12, 9], [16, 10], [19, 8], [21, 11], [14, 11]]) p.r(x, y, 1, 1, SNOW);
+    p.r(24, 9, 1, 7, WOOD_DEEP);
+    return p.outlined(26, 19);
+  },
+  // 소심하섬: 덤불 뒤에 숨어서 지켜보는 눈
+  sosim() {
+    const p = new Pixels();
+    p.r(6, 4, 10, 2, "#1f7a4d");
+    p.r(3, 6, 16, 9, "#1f7a4d");
+    p.r(1, 9, 20, 5, "#1f7a4d");
+    p.r(4, 7, 6, 2, "#2f9a62");
+    p.r(6, 3, 10, 2, SNOW);
+    p.r(3, 5, 5, 1, SNOW);
+    p.r(14, 5, 5, 1, SNOW);
+    p.r(8, 9, 2, 2, SNOW);
+    p.r(12, 9, 2, 2, SNOW);
+    p.r(9, 10, 1, 1, INK);
+    p.r(13, 10, 1, 1, INK);
+    p.r(7, 12, 1, 1, PINK);
+    p.r(15, 12, 1, 1, PINK);
+    p.r(2, 15, 18, 1, SNOW_SHADE);
+    return p.outlined(22, 16);
+  },
+  // 까다롭섬: 통과하기 어려운 조건표
+  kkadarop() {
+    const p = new Pixels();
+    p.r(3, 19, 2, 7, WOOD_DEEP);
+    p.r(13, 19, 2, 7, WOOD_DEEP);
+    p.r(0, 1, 18, 19, WOOD_DEEP);
+    p.r(1, 2, 16, 17, "#fff4dc");
+    p.r(1, 0, 16, 1, SNOW);
+    for (let i = 0; i < 4; i++) {
+      const y = 4 + i * 4;
+      p.r(3, y, 2, 2, i === 3 ? "#35a873" : RED);
+      p.r(7, y, 8, 1, "#8a8f9f");
+      p.r(7, y + 1, 5, 1, "#b7bbc7");
+    }
+    return p.outlined(18, 26);
+  },
+  // 못잊섬: 부치지 못한 편지가 쌓인 우체통
+  motij() {
+    const p = new Pixels();
+    p.r(8, 12, 2, 12, WOOD_DEEP);
+    p.r(4, 1, 10, 1, SNOW);
+    p.r(4, 2, 10, 1, RED);
+    p.r(3, 3, 12, 9, RED);
+    p.r(3, 10, 12, 2, "#8f2a20");
+    p.r(5, 6, 8, 1, INK);
+    p.r(6, 4, 4, 2, SNOW);
+    p.r(15, 4, 1, 5, GOLD);
+    p.r(15, 4, 2, 2, GOLD);
+    p.r(1, 21, 6, 3, SNOW);
+    p.r(3, 22, 1, 1, RED);
+    p.r(11, 20, 6, 3, "#fff4dc");
+    p.r(13, 21, 1, 1, RED);
+    p.r(10, 23, 8, 1, SNOW_SHADE);
+    return p.outlined(18, 24);
+  },
+  // 바라만보섬: 멀리서 바라만 보는 등대
+  baraman() {
+    const p = new Pixels();
+    p.r(8, 0, 2, 1, SNOW);
+    p.r(7, 1, 4, 2, RED);
+    p.r(5, 3, 8, 2, RED);
+    p.r(6, 5, 6, 4, LIGHT);
+    p.r(6, 5, 1, 4, INK);
+    p.r(11, 5, 1, 4, INK);
+    p.r(12, 6, 6, 2, "rgba(255,246,201,0.55)");
+    p.r(0, 6, 6, 2, "rgba(255,246,201,0.55)");
+    p.r(4, 9, 10, 1, INK);
+    for (let i = 0; i < 20; i++) {
+      const half = 3 + Math.floor(i / 7);
+      p.r(9 - half, 10 + i, half * 2, 1, Math.floor(i / 5) % 2 ? RED : SNOW);
+    }
+    p.r(8, 27, 2, 3, WOOD_DEEP);
+    p.r(3, 30, 12, 3, STONE);
+    p.r(2, 33, 14, 1, SNOW_SHADE);
+    return p.outlined(18, 34);
+  },
+  // 썸만타섬: 한쪽으로만 기운 시소
+  sseom() {
+    const p = new Pixels();
+    p.r(4, 0, 1, 1, PINK);
+    p.r(6, 0, 1, 1, PINK);
+    p.r(4, 1, 3, 1, PINK);
+    p.r(5, 2, 1, 1, PINK);
+    p.r(21, 4, 1, 1, STONE);
+    p.r(23, 4, 1, 1, STONE);
+    p.r(21, 5, 3, 1, STONE);
+    p.r(22, 6, 1, 1, STONE);
+    for (let i = 0; i < 26; i++) p.r(1 + i, 4 + Math.round(i * 0.2), 1, 2, i % 6 === 5 ? WOOD_DARK : WOOD);
+    p.r(2, 2, 1, 2, INK);
+    p.r(25, 7, 1, 2, INK);
+    p.r(13, 9, 2, 1, WOOD_DEEP);
+    p.r(12, 10, 4, 1, WOOD_DEEP);
+    p.r(11, 11, 6, 1, WOOD_DEEP);
+    p.r(10, 12, 8, 1, WOOD_DEEP);
+    p.r(8, 13, 12, 1, SNOW_SHADE);
+    return p.outlined(28, 14);
+  },
+  // 최애있섬: 최애가 서는 무대와 응원봉
+  choeae() {
+    const p = new Pixels();
+    p.r(2, 2, 26, 1, INK);
+    p.r(2, 2, 1, 17, INK);
+    p.r(27, 2, 1, 17, INK);
+    p.r(2, 1, 26, 1, SNOW);
+    [PINK, SKY, GOLD, "#c4b5fd"].forEach((c, i) => p.r(5 + i * 6, 3, 2, 2, c));
+    p.r(6, 6, 18, 11, "#2b1f55");
+    p.r(14, 8, 2, 7, GOLD);
+    p.r(11, 10, 8, 2, GOLD);
+    p.r(13, 9, 4, 4, "#ffe9a6");
+    p.r(1, 18, 28, 4, "#4a3585");
+    p.r(1, 22, 28, 2, "#2b1f55");
+    for (let x = 3; x < 28; x += 4) p.r(x, 22, 1, 1, GOLD);
+    [PINK, SKY, GOLD].forEach((c, i) => {
+      const x = 6 + i * 9;
+      p.r(x, 26, 1, 2, SNOW);
+      p.r(x - 1, 24, 3, 2, c);
+    });
+    return p.outlined(30, 28);
+  },
+  // 혼자좋섬: 혼자서도 충분한 캠핑
+  honja() {
+    const p = new Pixels();
+    p.r(11, 1, 1, 2, INK);
+    for (let i = 0; i < 12; i++) {
+      const half = i + 1;
+      p.r(11 - half, 3 + i, half * 2, 1, i < 2 ? SNOW : "#f08a2a");
+      if (i >= 2) p.r(11 - half, 3 + i, 2, 1, "#ffb25c");
+    }
+    for (let i = 5; i < 12; i++) {
+      const half = Math.floor((i - 4) / 2) + 1;
+      p.r(11 - half, 3 + i, half * 2, 1, "#6b3d22");
+    }
+    p.r(0, 15, 23, 1, SNOW_SHADE);
+    p.r(26, 7, 1, 5, "#3b6fd1");
+    p.r(22, 11, 5, 1, "#3b6fd1");
+    p.r(22, 12, 1, 4, INK);
+    p.r(26, 12, 1, 4, INK);
+    p.r(19, 13, 2, 2, SNOW);
+    p.r(19, 11, 1, 1, "rgba(255,255,255,0.6)");
+    return p.outlined(28, 16);
+  },
+  // 귀찮섬: 일어나기 귀찮은 소파
+  gwichan() {
+    const p = new Pixels();
+    p.r(19, 0, 3, 1, SNOW);
+    p.r(20, 1, 1, 1, SNOW);
+    p.r(19, 2, 3, 1, SNOW);
+    p.r(2, 3, 20, 1, SNOW);
+    p.r(2, 4, 20, 6, "#8b6fd6");
+    p.r(0, 7, 3, 7, "#7559c2");
+    p.r(21, 7, 3, 7, "#7559c2");
+    p.r(3, 10, 18, 4, "#a58cf0");
+    p.r(6, 8, 11, 2, "#86efac");
+    p.r(17, 7, 3, 3, SKIN);
+    p.r(17, 6, 3, 1, HAIR);
+    p.r(2, 14, 2, 2, WOOD_DEEP);
+    p.r(20, 14, 2, 2, WOOD_DEEP);
+    p.r(8, 15, 3, 1, INK);
+    return p.outlined(24, 16);
+  },
+  // 모르겠섬: 아무도 답을 모르는 물음표 동상
+  moreu() {
+    const p = new Pixels();
+    p.r(4, 1, 8, 1, SNOW);
+    p.r(4, 2, 8, 3, GOLD);
+    p.r(3, 4, 3, 4, GOLD);
+    p.r(10, 4, 3, 6, GOLD);
+    p.r(7, 9, 5, 2, GOLD);
+    p.r(6, 11, 3, 4, GOLD);
+    p.r(6, 17, 3, 3, GOLD);
+    p.r(5, 2, 5, 1, "#ffe9a6");
+    p.r(2, 20, 12, 1, "#c3cad8");
+    p.r(3, 21, 10, 4, STONE);
+    p.r(2, 25, 12, 1, SNOW_SHADE);
+    return p.outlined(16, 26);
+  },
+};
+
+const landmarkCache = new Map<string, Sprite>();
+/** 섬의 테마 조형물. 없는 섬(크리스마스섬)은 null. */
+export function landmarkSprite(islandId: string): Sprite | null {
+  const draw = LANDMARK_DRAW[islandId];
+  if (!draw) return null;
+  if (!landmarkCache.has(islandId)) landmarkCache.set(islandId, draw());
+  return landmarkCache.get(islandId)!;
+}
+
+function makePenguin(): Sprite {
+  const p = new Pixels();
+  const body = "#1b2340";
+  p.r(3, 0, 4, 3, body);
+  p.r(2, 2, 6, 9, body);
+  p.r(1, 4, 1, 4, body);
+  p.r(8, 4, 1, 4, body);
+  p.r(3, 4, 4, 6, SNOW);
+  p.r(5, 1, 1, 1, SNOW);
+  p.r(7, 2, 2, 1, "#f08a2a");
+  p.r(3, 11, 2, 1, "#f08a2a");
+  p.r(6, 11, 2, 1, "#f08a2a");
+  p.r(2, 0, 3, 1, RED);
+  p.r(1, 0, 1, 1, SNOW);
+  return { src: p.url(10, 12), w: 10, h: 12 };
+}
+
 /** 산타가 모는 썰매. 뒷자리 승객 옷은 가는 섬의 색이다. */
 const sleighCache = new Map<string, Sprite>();
 export function sleighSprite(passenger: string): Sprite {
@@ -253,6 +568,7 @@ export const SPRITES = {
   lamp: makeLamp(),
   fire: [makeFire(0), makeFire(1)] as const,
   snowman: makeSnowman(),
+  penguin: makePenguin(),
   giftRed: makeGift(RED, "#e25a3f"),
   giftBlue: makeGift("#3b6fd1", "#6f9cf0"),
 };
@@ -317,7 +633,12 @@ export function groundRects(
   for (let k = 0; k < 46; k++) {
     const x = Math.floor(rand() * W);
     const y = 12 + Math.floor(rand() * (H * 0.36));
-    p.r(x, y, 1, 1, k % 4 === 0 ? "#ffe9a6" : "#dbe8ff");
+    if (k % 3 === 0) {
+      // 몇몇 별은 반짝인다
+      p.raw(
+        `<rect class="tw" style="animation-delay:${(k % 7) * 0.45}s" x="${x}" y="${y}" width="1" height="1" fill="#ffe9a6"/>`,
+      );
+    } else p.r(x, y, 1, 1, "#dbe8ff");
     if (k % 9 === 0) {
       p.r(x - 1, y, 3, 1, "#dbe8ff");
       p.r(x, y - 1, 1, 3, "#dbe8ff");
@@ -399,3 +720,51 @@ export function groundRects(
   }
   return p.inner();
 }
+
+/* ---------------- 팀 그림(teamArt)으로 만든 스프라이트 ---------------- */
+
+const teamCache = new Map<string, Sprite>();
+function fromCanvas(key: string, make: () => HTMLCanvasElement): Sprite {
+  let hit = teamCache.get(key);
+  if (!hit) {
+    const c = make();
+    hit = { src: c.toDataURL(), w: c.width, h: c.height };
+    teamCache.set(key, hit);
+  }
+  return hit;
+}
+
+/** 팀원 버전과 같은 그림. 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
+export const TEAM = {
+  /** 주민: 생김새는 사람마다 다르고, 외투는 자기 섬의 색. frame 0 서 있기, 1·2 걷기 */
+  avatar: (seed: number, coat: string, frame: 0 | 1 | 2) =>
+    fromCanvas(`avatar-${seed}-${coat}-${frame}`, () => {
+      const look = art.lookFromSeed(seed);
+      look.coat = coat;
+      return art.avatar(look, frame);
+    }),
+  keeper: (frame: 0 | 1 | 2) => fromCanvas(`keeper-${frame}`, () => art.keeper(frame)),
+  seal: (frame: 0 | 1 | 2) => fromCanvas(`seal-${frame}`, () => art.seal(frame)),
+  flame: (frame: number) =>
+    fromCanvas(`flame-${frame % 3}`, () =>
+      art.mk(12, 14, (R: (c: string, x: number, y: number, w?: number, h?: number) => void) =>
+        art.drawFlame(R, 6, 12, frame % 3),
+      ),
+    ),
+  pine: (seed: number, size: number) => fromCanvas(`pine-${seed}-${size}`, () => art.pine(seed, size)),
+  bush: (seed: number) => fromCanvas(`bush-${seed}`, () => art.bush(seed)),
+  lodge: () => fromCanvas("lodge", art.lodge),
+  bigTree: () => fromCanvas("bigTree", art.bigTree),
+  gifts: () => fromCanvas("gifts", art.gifts),
+  lamp: () => fromCanvas("lamp", art.lamp),
+  firePit: () => fromCanvas("firePit", art.firePit),
+  logSeat: () => fromCanvas("logSeat", art.logSeat),
+  snowman: () => fromCanvas("snowman", art.snowman),
+  bench: () => fromCanvas("bench", art.bench),
+  candyCane: () => fromCanvas("candyCane", art.candyCane),
+  boat: () => fromCanvas("boat", art.boat),
+  mailbox: () => fromCanvas("mailbox", art.mailbox),
+  board: () => fromCanvas("board", art.board),
+  booth: () => fromCanvas("booth", art.booth),
+  fence: () => fromCanvas("fence", art.fence),
+};

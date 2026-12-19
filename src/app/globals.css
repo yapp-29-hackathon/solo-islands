@@ -404,6 +404,8 @@ input {
 .scene {
   /* 소품 크기 단위: 16:9 화면에서 가로의 1% */
   --u: min(1vw, 1.78vh);
+  /* 그림 한 칸(픽셀 하나)의 화면 크기. 작은 화면에서도 캐릭터가 보이도록 하한을 둔다 */
+  --t: max(calc(var(--u) * 0.18), 1.5px);
 }
 .scene-ground {
   position: absolute;
@@ -440,37 +442,123 @@ input {
 .scene-prop.glow-fire::before {
   background: radial-gradient(ellipse, rgba(255, 150, 70, 0.5), rgba(255, 150, 70, 0) 70%);
 }
-.scene-sign {
-  position: absolute;
-  transform: translate(-50%, -100%);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border: 3px solid #4a2a18;
-  background: #a8683a;
-  color: var(--ivory);
-  padding: 2px 8px;
-  font-family: var(--pixel);
-  font-size: clamp(11px, calc(var(--u) * 1.1), 16px);
-  font-weight: 700;
-  white-space: nowrap;
-  box-shadow:
-    inset 0 -3px 0 #8f5530,
-    0 -3px 0 #fff;
-  pointer-events: none;
-}
-.scene-sign::after {
-  content: "";
+/* 대피소 간판 글자: 건물 그림의 간판 자리에 얹는다 */
+.lodge-sign {
   position: absolute;
   left: 50%;
-  top: 100%;
-  width: 6px;
-  height: 14px;
-  margin-left: -3px;
-  background: #4a2a18;
+  top: 48.6%;
+  transform: translate(-50%, -50%);
+  font-family: var(--pixel);
+  font-size: max(9px, calc(var(--t) * 7 * var(--k)));
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  color: #ffe9a6;
+  text-shadow: 1px 1px 0 #452a18;
 }
-.scene-sign span {
-  font-size: 1.3em;
+/* 굴뚝 연기 */
+.smoke {
+  position: absolute;
+  left: 21%;
+  top: 4%;
+  width: calc(var(--t) * 5);
+  height: calc(var(--t) * 5);
+  background: rgba(245, 248, 255, 0.85);
+  animation: smoke 3.6s linear infinite;
+  opacity: 0;
+}
+.smoke:nth-of-type(2) {
+  animation-delay: 1.2s;
+}
+.smoke:nth-of-type(3) {
+  animation-delay: 2.4s;
+}
+@keyframes smoke {
+  0% {
+    transform: translate(0, 0) scale(0.6);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(calc(var(--t) * 9), calc(var(--t) * -26)) scale(1.5);
+    opacity: 0;
+  }
+}
+/* 내리는 눈: 겹이 다른 점무늬 두 장을 아래로 흘린다 */
+.scene-snow,
+.scene-snow::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 900;
+  background-image:
+    radial-gradient(#fff 1.4px, transparent 2px), radial-gradient(rgba(255, 255, 255, 0.7) 1px, transparent 1.6px);
+  background-size:
+    170px 190px,
+    110px 130px;
+  background-position:
+    0 0,
+    40px 70px;
+  animation: snowfall 11s linear infinite;
+}
+.scene-snow::after {
+  content: "";
+  background-size:
+    260px 240px,
+    90px 150px;
+  animation-duration: 17s;
+  opacity: 0.6;
+}
+@keyframes snowfall {
+  to {
+    background-position:
+      60px 190px,
+      10px 200px;
+  }
+}
+/* 반짝이는 별 */
+.scene-ground .tw {
+  animation: twinkle 2.6s ease-in-out infinite;
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.15;
+  }
+}
+/* 가로등 불빛은 천천히 숨 쉰다 */
+.scene-prop.glow-lamp::before {
+  animation: lamp-pulse 3s ease-in-out infinite;
+}
+@keyframes lamp-pulse {
+  50% {
+    opacity: 0.65;
+  }
+}
+/* 물범: 섬 앞쪽을 좌우로 오간다 */
+.seal-walk {
+  animation: seal-walk 26s linear infinite;
+}
+.seal-walk img {
+  animation: seal-turn 26s steps(1) infinite;
+}
+@keyframes seal-walk {
+  0%,
+  100% {
+    left: 66%;
+  }
+  50% {
+    left: 82%;
+  }
+}
+@keyframes seal-turn {
+  0% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(-1);
+  }
 }
 .actor {
   position: absolute;
@@ -481,11 +569,20 @@ input {
 }
 .sprite {
   /* 작은 화면에서는 소품 크기에 맞춰 캐릭터도 줄인다 */
-  width: clamp(30px, calc(var(--u) * 3.4), 48px);
-  aspect-ratio: 6 / 7;
+  width: calc(var(--t) * 18);
   height: auto;
   image-rendering: pixelated;
   filter: drop-shadow(0 3px 0 rgba(11, 18, 48, 0.35));
+}
+/* 노엘은 주민보다 조금 크게, 살짝 떠 있는 듯 흔들린다 */
+.sprite.sprite-noel {
+  width: calc(var(--t) * 30);
+  animation: noel-float 2.4s ease-in-out infinite;
+}
+@keyframes noel-float {
+  50% {
+    translate: 0 -3px;
+  }
 }
 .sprite.walk {
   animation: bob 0.36s steps(2) infinite;
