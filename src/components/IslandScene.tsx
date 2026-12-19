@@ -38,6 +38,10 @@ function spawnFor(key: string) {
   return clampToFloor(0.3 + ((h % 100) / 100) * 0.4, 0.62 + (((h >> 7) % 100) / 100) * 0.2);
 }
 
+/** 지나갈 수 없는 자리 (기준 바닥 좌표의 타원) */
+type Solid = { x: number; y: number; rx: number; ry: number };
+const depthIn = (o: Solid, x: number, y: number) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2;
+
 type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number };
 type Bubble = { body: string; at: number };
 
@@ -85,6 +89,7 @@ export default function IslandScene({
   const isHub = room === CHRISTMAS_ID;
   const sceneRef = useRef<HTMLDivElement>(null);
   const wheelOut = useRef(0);
+  const solidsRef = useRef<Solid[]>([]);
   const [dims, setDims] = useState({ w: 1600, h: 900 });
   useEffect(() => {
     const update = () => {
@@ -240,7 +245,24 @@ export default function IslandScene({
         const len = Math.hypot(vx, vy);
         const nx = s.x + ((vx / len) * SPEED_PX * dt) / W;
         const ny = s.y + ((vy / len) * SPEED_PX * dt) / H;
-        const c = clampToFloor(nx, ny);
+        // 밑동 안으로는 못 들어간다. 이미 안에 있으면(처음 선 자리 등) 빠져나오는 쪽으로만 움직인다.
+        const free = (q: { x: number; y: number }) =>
+          solidsRef.current.every((o) => {
+            const d = depthIn(o, q.x, q.y);
+            return d >= 1 || d >= depthIn(o, s.x, s.y);
+          });
+        let c = clampToFloor(nx, ny);
+        if (!free(c)) {
+          // 막히면 가로나 세로 한쪽으로만 미끄러진다
+          const sideX = clampToFloor(nx, s.y);
+          const sideY = clampToFloor(s.x, ny);
+          if (vx && free(sideX)) c = sideX;
+          else if (vy && free(sideY)) c = sideY;
+          else {
+            c = { x: s.x, y: s.y };
+            target.current = null;
+          }
+        }
         s.x = c.x;
         s.y = c.y;
         if (vx) s.dir = vx > 0 ? 1 : -1;
@@ -359,23 +381,25 @@ export default function IslandScene({
     /** 그림 칸 수만큼 위로 올린다 */
     dy?: number;
     kind?: "lodge" | "landmark";
+    /** 지나갈 수 없는 밑동. w는 그림 너비 중 막는 비율, d는 그림 너비에 대한 앞뒤 깊이 */
+    solid?: { w: number; d: number };
   };
   const landmark = landmarkSprite(room);
   const pines: [number, number, number][] = isHub
     ? [[0.1, 0.62, 1.3], [0.16, 0.51, 1.1], [0.36, 0.42, 0.95], [0.64, 0.42, 1], [0.9, 0.63, 1.3], [0.85, 0.5, 1.1], [0.14, 0.76, 1.2], [0.86, 0.76, 1.15]]
     : [[0.1, 0.62, 1.3], [0.17, 0.52, 1.1], [0.26, 0.44, 1], [0.9, 0.64, 1.3], [0.85, 0.5, 1.1], [0.7, 0.43, 1], [0.14, 0.76, 1.2], [0.87, 0.77, 1.1]];
   const common: Prop[] = [
-    ...pines.map(([x, y, size], i): Prop => ({ s: TEAM.pine(i + 1 + (hash(room) % 5), size), x, y })),
+    ...pines.map(([x, y, size], i): Prop => ({ s: TEAM.pine(i + 1 + (hash(room) % 5), size), x, y, solid: { w: 0.3, d: 0.2 } })),
     { s: TEAM.lamp(), x: 0.4, y: 0.66, glow: "lamp" },
     { s: TEAM.lamp(), x: 0.6, y: 0.66, glow: "lamp" },
     { s: TEAM.lamp(), x: 0.44, y: 0.81, glow: "lamp" },
     { s: TEAM.lamp(), x: 0.56, y: 0.81, glow: "lamp" },
-    { s: TEAM.firePit(), x: 0.28, y: 0.745, glow: "fire" },
+    { s: TEAM.firePit(), x: 0.28, y: 0.745, glow: "fire", solid: { w: 0.9, d: 0.5 } },
     { s: TEAM.flame(Math.floor(now / 160)), x: 0.28, y: 0.745, lift: 3, dy: 5 },
     { s: TEAM.logSeat(), x: 0.235, y: 0.75 },
     { s: TEAM.logSeat(), x: 0.325, y: 0.752 },
     { s: TEAM.logSeat(), x: 0.28, y: 0.775 },
-    { s: TEAM.bench(), x: 0.71, y: 0.71 },
+    { s: TEAM.bench(), x: 0.71, y: 0.71, solid: { w: 0.95, d: 0.3 } },
     { s: TEAM.bush(2), x: 0.2, y: 0.67 },
     { s: TEAM.bush(5), x: 0.8, y: 0.66 },
     { s: TEAM.candyCane(), x: 0.465, y: 0.835 },
@@ -384,24 +408,35 @@ export default function IslandScene({
   const props: Prop[] = isHub
     ? [
         ...common,
-        { s: TEAM.bigTree(), x: 0.5, y: 0.57, k: 1.5, big: true },
+        { s: TEAM.bigTree(), x: 0.5, y: 0.57, k: 1.5, big: true, solid: { w: 0.5, d: 0.22 } },
         { s: TEAM.gifts(), x: 0.45, y: 0.585 },
         { s: TEAM.gifts(), x: 0.555, y: 0.59 },
-        { s: TEAM.lodge(), x: 0.25, y: 0.53, k: 0.72, big: true, kind: "lodge" },
-        { s: TEAM.booth(), x: 0.77, y: 0.54 },
-        { s: TEAM.board(), x: 0.67, y: 0.5 },
-        { s: TEAM.snowman(), x: 0.68, y: 0.63 },
-        { s: TEAM.mailbox(), x: 0.36, y: 0.6 },
+        { s: TEAM.lodge(), x: 0.25, y: 0.53, k: 0.72, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 } },
+        { s: TEAM.booth(), x: 0.77, y: 0.54, solid: { w: 0.92, d: 0.28 } },
+        { s: TEAM.board(), x: 0.67, y: 0.5, solid: { w: 0.85, d: 0.18 } },
+        { s: TEAM.snowman(), x: 0.68, y: 0.63, solid: { w: 0.8, d: 0.5 } },
+        { s: TEAM.mailbox(), x: 0.36, y: 0.6, solid: { w: 0.6, d: 0.4 } },
       ]
     : [
         ...common,
-        { s: TEAM.lodge(), x: 0.5, y: 0.52, k: 0.9, big: true, kind: "lodge" },
-        ...(landmark ? [{ s: landmark, x: 0.76, y: 0.59, k: 1.6, kind: "landmark" } satisfies Prop] : []),
-        { s: TEAM.snowman(), x: 0.63, y: 0.6 },
-        { s: TEAM.mailbox(), x: 0.38, y: 0.59 },
+        { s: TEAM.lodge(), x: 0.5, y: 0.52, k: 0.9, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 } },
+        ...(landmark ? [{ s: landmark, x: 0.76, y: 0.59, k: 1.6, kind: "landmark", solid: { w: 0.8, d: 0.3 } } satisfies Prop] : []),
+        { s: TEAM.snowman(), x: 0.63, y: 0.6, solid: { w: 0.8, d: 0.5 } },
+        { s: TEAM.mailbox(), x: 0.38, y: 0.59, solid: { w: 0.6, d: 0.4 } },
         { s: TEAM.gifts(), x: 0.59, y: 0.55 },
       ];
   const bigScale = view.k < 1 ? 0.66 : 1;
+  // 건물·나무 밑동은 지나갈 수 없다. 그림 한 칸(--t)의 실제 크기로 밑동 타원을 기준 바닥 좌표에 잡는다.
+  const tPx = Math.max(Math.min(dims.w / 100, (dims.h * 1.78) / 100) * 0.18, 1.5);
+  const solids: Solid[] = props.flatMap((p) => {
+    if (!p.solid) return [];
+    const wPx = p.s.w * (p.k ?? 1) * (p.big ? bigScale : 1) * tPx;
+    const rx = (wPx * p.solid.w) / 2 / dims.w + 0.008;
+    const ry = (wPx * p.solid.d) / 2 / (dims.h * view.k) + 0.006;
+    return [{ x: p.x, y: p.y - ry * 0.75, rx, ry }];
+  });
+  if (isHub) solids.push({ x: noelPos.x, y: noelPos.y - 0.008, rx: 0.022, ry: 0.016 });
+  solidsRef.current = solids;
 
   const grid = useMemo(() => groundGrid(view.aspect), [view.aspect]);
   const ground = useMemo(
