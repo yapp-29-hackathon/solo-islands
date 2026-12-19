@@ -1198,14 +1198,14 @@ export default function IslandScene({
             key={a.key}
             className={`actor ${a.mine ? "mine" : ""}`}
             style={{
-              left: `${a.x * 100}%`,
-              top: `${sy(a.y) * 100}%`,
+              // 위치는 transform으로 옮겨 레이아웃을 다시 계산하지 않고 GPU 합성으로 움직인다.
+              // 점프하면 잠깐 뜨고, 앉아 있으면 자리 윗면까지 내려가 걸터앉는다. 픽셀아트가 번지지 않게 정수 px로.
+              transform: `translate3d(${Math.round(a.x * dims.w)}px, ${Math.round(
+                sy(a.y) * dims.h -
+                  (a.jumpAt && now - a.jumpAt < JUMP_MS ? Math.sin((Math.PI * (now - a.jumpAt)) / JUMP_MS) * tPx * 12 : 0) +
+                  (a.sit ?? 0) * tPx,
+              )}px, 0) translate(-50%, -100%)`,
               zIndex: Math.round(a.y * 1000) + 1,
-              // 점프하면 잠깐 뜨고, 앉아 있으면 자리 윗면까지 내려가 걸터앉는다
-              translate:
-                (a.jumpAt && now - a.jumpAt < JUMP_MS) || a.sit
-                  ? `0 ${(-(a.jumpAt && now - a.jumpAt < JUMP_MS ? Math.sin((Math.PI * (now - a.jumpAt)) / JUMP_MS) * tPx * 12 : 0) + (a.sit ?? 0) * tPx).toFixed(1)}px`
-                  : undefined,
             }}
             onPointerDown={
               a.npc && npc
