@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Globe, { type GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
-import { CHRISTMAS_ID, ISLANDS, islandColor, type Island } from "@/lib/islands";
+import { CHRISTMAS_ID, ISLANDS, SCENE_FADE_MS, islandColor, type Island } from "@/lib/islands";
 
 export type IslandStat = { population: number; online: number };
 
@@ -857,9 +857,16 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
   // 확대해서 들어갔던 광장에서 나오면 섬이 한눈에 보이는 거리로 물러난다
   useEffect(() => {
     const g = globeRef.current;
-    hiddenRef.current = inRoom;
     if (!g) return;
-    if (inRoom) return void g.pauseAnimation();
+    if (inRoom) {
+      // 광장이 다 나타난 뒤(.scene 페이드 0.45초)에 멈춰야 비쳐 보이는 동안 화면이 굳지 않는다
+      const t = setTimeout(() => {
+        hiddenRef.current = true;
+        g.pauseAnimation();
+      }, SCENE_FADE_MS);
+      return () => clearTimeout(t);
+    }
+    hiddenRef.current = false;
     g.resumeAnimation();
     const pov = g.pointOfView();
     if (pov.altitude < 0.6) g.pointOfView({ ...pov, lat: pov.lat - 8, altitude: 0.95 * portraitZoom() }, 700);
