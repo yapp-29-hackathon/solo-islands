@@ -79,3 +79,48 @@ create or replace view public.island_counts
   group by island_id;
 
 grant select on public.island_counts to anon, authenticated;
+
+-- 섬마다 서 있는 크리스마스 트리에 거는 방명록 (어느 섬 주민이든 어느 섬 트리에나 걸 수 있다, src/lib/guestbook.ts)
+create table if not exists public.guestbook (
+  id bigint generated always as identity primary key,
+  island_id text not null,
+  resident_id uuid not null,
+  nickname text not null,
+  from_island text not null,
+  body text not null check (char_length(body) between 1 and 100),
+  ornament smallint not null default 0 check (ornament between 0 and 5),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists guestbook_island_created_idx
+  on public.guestbook (island_id, created_at desc);
+
+alter table public.guestbook enable row level security;
+
+grant select, insert on public.guestbook to anon, authenticated;
+
+drop policy if exists "guestbook_read" on public.guestbook;
+drop policy if exists "guestbook_insert" on public.guestbook;
+
+create policy "guestbook_read" on public.guestbook
+  for select to anon, authenticated using (true);
+
+create policy "guestbook_insert" on public.guestbook
+  for insert to anon, authenticated
+  with check (
+    char_length(nickname) between 1 and 40
+    and nickname not in ('노엘', '로빈', '김대리', '짠돌', '뭉치', '콩이', '엘리', '윤슬', '스텔라', '롤리', '덕심', '솔리', '늘보', '큐리')
+    and island_id in (
+      'christmas', 'muindo', 'bappeu', 'doneops', 'annaga', 'sosim', 'kkadarop', 'motij',
+      'baraman', 'sseom', 'choeae', 'honja', 'gwichan', 'moreu'
+    )
+    and from_island in (
+      'muindo', 'bappeu', 'doneops', 'annaga', 'sosim', 'kkadarop', 'motij',
+      'baraman', 'sseom', 'choeae', 'honja', 'gwichan', 'moreu'
+    )
+    -- 실제 주민만, 자기 이름과 자기 섬으로만 쓸 수 있다
+    and exists (
+      select 1 from public.residents r
+      where r.id = resident_id and r.island_id = from_island and r.nickname = guestbook.nickname
+    )
+  );

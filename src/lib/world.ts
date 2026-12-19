@@ -1,6 +1,7 @@
 "use client";
 
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
+import type { GuestbookEntry } from "./guestbook";
 
 export type Resident = {
   id: string;
@@ -112,6 +113,41 @@ export interface World {
   updatePresence(me: PresenceUser): void;
   sendMove(m: MovePayload): void;
   sendFx(m: FxPayload): void;
+  /** 섬 게시판에 붙은 방명록 쪽지 (최근 것부터) */
+  loadGuestbook(islandId: string): Promise<GuestbookEntry[]>;
+  signGuestbook(e: Omit<GuestbookEntry, "id" | "created_at">): Promise<GuestbookEntry>;
+  /** 누군가 새 쪽지를 붙이면 알려 준다. 돌려준 함수를 부르면 그만 듣는다. */
+  onGuestbook(cb: (e: GuestbookEntry) => void): () => void;
+}
+
+/** 남이 보낸 쪽지는 모양을 다시 확인한다 */
+function cleanEntry(v: unknown): GuestbookEntry | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const str = (s: unknown, n: number) => (typeof s === "string" && s.length > 0 && s.length <= n ? s : null);
+  const id = o.id === undefined || o.id === null ? null : String(o.id);
+  const island_id = str(o.island_id, 40);
+  const resident_id = str(o.resident_id, 80);
+  const nickname = str(o.nickname, 40);
+  const from_island = str(o.from_island, 40);
+  const body = str(o.body, 400);
+  const created_at = str(o.created_at, 60);
+  const ornament = typeof o.ornament === "number" && Number.isInteger(o.ornament) ? o.ornament : 0;
+  if (!id || !island_id || !resident_id || !nickname || !from_island || !body || !created_at) return null;
+  return { id, island_id, resident_id, nickname, from_island, body: cleanText(clip(body, 100)), ornament, created_at };
+}
+
+function listeners<T>() {
+  const set = new Set<(v: T) => void>();
+  return {
+    add(cb: (v: T) => void) {
+      set.add(cb);
+      return () => void set.delete(cb);
+    },
+    emit(v: T) {
+      for (const cb of set) cb(v);
+    },
+  };
 }
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -131,9 +167,30 @@ function supabaseWorld(): World {
   });
   let channel: RealtimeChannel | null = null;
   let meRef: PresenceUser | null = null;
+  const guestbook = listeners<GuestbookEntry>();
 
   return {
     mode: "supabase",
+    async loadGuestbook(islandId) {
+      const { data, error } = await sb
+        .from("guestbook")
+        .select("*")
+        .eq("island_id", islandId)
+        .order("created_at", { ascending: false })
+        .limit(60);
+      if (error) throw error;
+      return ((data ?? []) as unknown[]).map(cleanEntry).filter((e): e is GuestbookEntry => !!e);
+    },
+    async signGuestbook(e) {
+      const { data, error } = await sb.from("guestbook").insert(e).select().single();
+      if (error) throw error;
+      const saved = cleanEntry(data);
+      if (!saved) throw new Error("bad guestbook row");
+      channel?.send({ type: "broadcast", event: "guestbook", payload: saved });
+      guestbook.emit(saved);
+      return saved;
+    },
+    onGuestbook: guestbook.add,
     async loadCounts() {
       const { data, error } = await sb.from("island_counts").select("*");
       if (error) throw error;
@@ -191,6 +248,10 @@ function supabaseWorld(): World {
           handlers.onMessage(payload as ChatMessage),
         )
         .on("broadcast", { event: "move" }, ({ payload }) => handlers.onMove(payload as MovePayload))
+        .on("broadcast", { event: "guestbook" }, ({ payload }) => {
+          const e = cleanEntry(payload);
+          if (e) guestbook.emit(e);
+        })
         .on("broadcast", { event: "fx" }, ({ payload }) => {
           const fx = cleanFx(payload);
           if (fx) handlers.onFx(fx);
@@ -242,6 +303,8 @@ function supabaseWorld(): World {
 function localWorld(): World {
   const RES_KEY = "solo.local.residents";
   const MSG_KEY = "solo.local.messages";
+  const GB_KEY = "solo.local.guestbook";
+  const guestbook = listeners<GuestbookEntry>();
   const bc = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("solo-world") : null;
   const peers = new Map<string, PresenceUser & { ts: number }>();
   let meRef: PresenceUser | null = null;
@@ -258,6 +321,17 @@ function localWorld(): World {
 
   return {
     mode: "local",
+    async loadGuestbook(islandId) {
+      return read<GuestbookEntry>(GB_KEY).filter((e) => e.island_id === islandId).slice(0, 60);
+    },
+    async signGuestbook(e) {
+      const saved: GuestbookEntry = { ...e, id: uid(), created_at: new Date().toISOString() };
+      write(GB_KEY, [saved, ...read<GuestbookEntry>(GB_KEY)].slice(0, 500));
+      bc?.postMessage({ type: "guestbook", payload: saved });
+      guestbook.emit(saved);
+      return saved;
+    },
+    onGuestbook: guestbook.add,
     async loadResidents() {
       return read<Resident>(RES_KEY).slice(0, 200);
     },
@@ -297,6 +371,10 @@ function localWorld(): World {
           if (type === "resident") handlers.onResident(payload);
           if (type === "message") handlers.onMessage(payload);
           if (type === "move") handlers.onMove(payload);
+          if (type === "guestbook") {
+            const e = cleanEntry(payload);
+            if (e) guestbook.emit(e);
+          }
           if (type === "fx") {
             const fx = cleanFx(payload);
             if (fx) handlers.onFx(fx);

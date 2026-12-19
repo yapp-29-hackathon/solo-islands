@@ -20,6 +20,7 @@ import {
   type Resident,
 } from "@/lib/world";
 import type { IslandStat } from "./GlobeView";
+import Guestbook from "./Guestbook";
 import IslandScene from "./IslandScene";
 import { TEAM, landmarkSprite, sleighSprite } from "./pixelArt";
 
@@ -78,6 +79,8 @@ export default function App() {
   const npcBusyRef = useRef(false);
   const [presence, setPresence] = useState<PresenceUser[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** 지도에서 펼쳐 본 섬의 방명록 트리. 들어갈 수 없는 섬에도 방명록은 남길 수 있다. */
+  const [boardId, setBoardId] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [room, setRoom] = useState<string | null>(null);
   // 대피소에 들어갈 때: 지구본에서 썰매가 날아가는 동안은 방을 열지 않고, 도착하면 연다
@@ -480,10 +483,20 @@ export default function App() {
           pickedAt={lastPick}
           onClose={() => setSelectedId(null)}
           onEnter={() => enterRoom(selectedId)}
+          onBoard={() => setBoardId(selectedId)}
           onApply={() => {
             setSelectedId(null);
             setPhase("intro");
           }}
+        />
+      )}
+
+      {phase === "map" && boardId && !room && (
+        <Guestbook
+          key={boardId}
+          islandId={boardId}
+          me={me ? { nickname: me.nickname, islandId: me.islandId, residentId: me.residentId } : null}
+          onClose={() => setBoardId(null)}
         />
       )}
 
@@ -764,6 +777,7 @@ function IslandPanel({
   pickedAt,
   onClose,
   onEnter,
+  onBoard,
   onApply,
 }: {
   pickedAt: { current: number };
@@ -773,6 +787,7 @@ function IslandPanel({
   me: Me | null;
   onClose: () => void;
   onEnter: () => void;
+  onBoard: () => void;
   onApply: () => void;
 }) {
   const island = ISLAND_BY_ID[id];
@@ -850,6 +865,9 @@ function IslandPanel({
               📮 사연 남기고 섬 배정받기
             </button>
           )}
+          <button onClick={onBoard} className="secondary-btn mt-2 w-full">
+            🎄 {isHub ? "광장 트리에 방명록 남기기" : "이 섬 트리에 방명록 남기기"}
+          </button>
         </div>
       </div>
     </div>

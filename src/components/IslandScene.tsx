@@ -4,7 +4,9 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { CHRISTMAS_ID, ISLAND_BY_ID, islandColor } from "@/lib/islands";
 import { NPC_BY_ROOM, isNpcName } from "@/lib/npcs";
-import type { ChatMessage, FxPayload, MovePayload, PresenceUser } from "@/lib/world";
+import { getWorld, type ChatMessage, type FxPayload, type MovePayload, type PresenceUser } from "@/lib/world";
+import type { GuestbookEntry } from "@/lib/guestbook";
+import Guestbook, { TREE_SLOTS } from "./Guestbook";
 import { TEAM, groundGrid, groundRects, landmarkSprite, type Sprite } from "./pixelArt";
 
 /* ---------------- 섬 바닥 ---------------- */
@@ -233,6 +235,35 @@ export default function IslandScene({
   const [cands, setCands] = useState<number[]>([]);
   const rollCands = () => setCands(Array.from({ length: 8 }, () => Math.floor(Math.random() * 100000)));
   pickingRef.current = picking;
+  // 방명록 트리를 펼쳐 둔 동안은 걷기·단축키를 멈춘다
+  const [boardOpen, setBoardOpen] = useState(false);
+  const boardRef = useRef(false);
+  boardRef.current = boardOpen;
+  // 이 섬 트리에 걸린 방명록: 섬 화면의 트리에도 오너먼트로 달아 둔다 (새로 걸리면 바로 붙는다)
+  const [hung, setHung] = useState<GuestbookEntry[]>([]);
+  useEffect(() => {
+    const world = getWorld();
+    let alive = true;
+    world
+      .loadGuestbook(room)
+      .then((list) => alive && setHung(list.slice(0, TREE_SLOTS.length)))
+      .catch(() => {});
+    const off = world.onGuestbook((e) => {
+      if (e.island_id !== room) return;
+      setHung((prev) => (prev.some((p) => p.id === e.id) ? prev : [e, ...prev].slice(0, TREE_SLOTS.length)));
+    });
+    return () => {
+      alive = false;
+      off();
+      setHung([]);
+    };
+  }, [room]);
+  const openBoard = () => {
+    keys.current.clear();
+    target.current = null;
+    setPicking(false);
+    setBoardOpen(true);
+  };
 
   // 방이 바뀌면 초기화
   useEffect(() => {
@@ -246,6 +277,7 @@ export default function IslandScene({
     insideRef.current = false;
     setInside(false);
     setPicking(false);
+    setBoardOpen(false);
     // 섬에 들어오면 섬지기가 먼저 인사한다
     if (npc) bubbles.current.set(npc.name, { body: npc.greet, at: performance.now() + 1500 });
   }, [room, sessionKey, npc]);
@@ -311,6 +343,8 @@ export default function IslandScene({
       KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right",
     };
     const down = (e: KeyboardEvent) => {
+      // 방명록 트리가 열려 있으면 그 창이 키를 받는다 (Esc로 닫기도 그 창이 처리)
+      if (boardRef.current) return;
       const typing = document.activeElement === inputRef.current;
       const k = MOVE_KEYS[e.code];
       if (!typing && e.key === "Enter") {
@@ -696,7 +730,7 @@ export default function IslandScene({
     lift?: number;
     /** 그림 칸 수만큼 위로 올린다 */
     dy?: number;
-    kind?: "lodge" | "landmark";
+    kind?: "lodge" | "landmark" | "tree";
     /** 지나갈 수 없는 밑동. w는 그림 너비 중 막는 비율, d는 그림 너비에 대한 앞뒤 깊이 */
     solid?: { w: number; d: number };
     act?: { label: string; run: () => void };
@@ -739,7 +773,7 @@ export default function IslandScene({
     : isHub
     ? [
         ...common,
-        { s: TEAM.bigTree(), x: 0.5, y: 0.57, k: 1.5, big: true, solid: { w: 0.5, d: 0.22 } },
+        { s: TEAM.bigTree(), x: 0.5, y: 0.57, k: 1.5, big: true, kind: "tree", solid: { w: 0.5, d: 0.22 }, act: { label: "트리에 방명록 남기기", run: openBoard } },
         { s: TEAM.gifts(), x: 0.45, y: 0.585, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
         { s: TEAM.gifts(), x: 0.555, y: 0.59, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
         { s: TEAM.lodge(), x: 0.25, y: 0.53, k: 0.72, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 }, act: { label: "오두막 들어가기", run: () => enterLodge(0.25, 0.53) } },
@@ -754,6 +788,7 @@ export default function IslandScene({
         ...(landmark ? [{ s: landmark, x: 0.76, y: 0.59, k: 1.6, kind: "landmark", solid: { w: 0.8, d: 0.3 } } satisfies Prop] : []),
         { s: TEAM.snowman(), x: 0.63, y: 0.6, solid: { w: 0.8, d: 0.5 }, act: { label: "눈사람 쓰다듬기", run: () => say("⛄ 같이 대피해 줘서 고마워!") } },
         { s: TEAM.mailbox(), x: 0.38, y: 0.59, solid: { w: 0.6, d: 0.4 } },
+        { s: TEAM.bigTree(), x: 0.3, y: 0.57, k: 0.75, kind: "tree", solid: { w: 0.5, d: 0.22 }, act: { label: "트리에 방명록 남기기", run: openBoard } },
         { s: TEAM.gifts(), x: 0.59, y: 0.55, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
       ];
   const bigScale = view.k < 1 ? 0.66 : 1;
@@ -865,6 +900,28 @@ export default function IslandScene({
                 <span className="smoke" />
                 <span className="smoke" />
                 <span className="smoke" />
+              </>
+            )}
+            {p.kind === "tree" && hung.length > 0 && (
+              <>
+                {/* 걸린 방명록 하나가 오너먼트 하나. 색은 쓴 사람이 사는 섬의 색 */}
+                {hung.map((e, j) => {
+                  const from = ISLAND_BY_ID[e.from_island];
+                  return (
+                    <span
+                      key={e.id}
+                      className="tree-orn"
+                      aria-hidden
+                      style={{
+                        left: `${TREE_SLOTS[j].x}%`,
+                        top: `${TREE_SLOTS[j].y}%`,
+                        ["--n" as string]: from ? islandColor(from) : "#fde68a",
+                        animationDelay: `${(j % 6) * -0.45}s`,
+                      }}
+                    />
+                  );
+                })}
+                <span className="tree-count">🎄 방명록 {hung.length}</span>
               </>
             )}
           </div>
@@ -1093,6 +1150,8 @@ export default function IslandScene({
           <p className="look-note">이름 앞 점의 색이 내 섬의 색이에요.</p>
         </div>
       )}
+
+      {boardOpen && <Guestbook key={room} islandId={room} me={me} onClose={() => setBoardOpen(false)} />}
 
       {/* 대화 기록 + 입력 */}
       <div data-ui className="scene-bottom">

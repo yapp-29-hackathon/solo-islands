@@ -1438,3 +1438,329 @@ input {
     opacity: 0;
   }
 }
+
+/* ---------------- 섬 방명록 트리 ---------------- */
+.guestbook-overlay {
+  z-index: 2200;
+  align-items: flex-start;
+  padding-top: 4.5rem;
+  font-family: var(--pixel);
+}
+.guestbook {
+  position: relative;
+  width: min(94vw, 40rem);
+  max-height: calc(100dvh - 6rem);
+  display: flex;
+  flex-direction: column;
+  border: 3px solid var(--gold);
+  background: var(--navy);
+  box-shadow:
+    0 0 0 3px var(--ink),
+    8px 8px 0 3px rgba(0, 0, 0, 0.45);
+  padding: 1rem 1rem 0.9rem;
+  color: var(--ivory);
+  animation: rise 0.18s steps(4);
+}
+.gb-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-right: 2rem;
+}
+.gb-island {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--c);
+}
+.gb-keeper {
+  margin-top: 0.7rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 2px solid rgba(255, 244, 220, 0.25);
+  background: var(--navy-2);
+  padding: 0.45rem 0.6rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.gb-keeper b {
+  color: var(--gold);
+}
+.gb-keeper-face {
+  width: 2.6rem;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+.gb-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -0.4rem;
+  padding: 0 0.4rem;
+}
+/* 트리와 고른 방명록 */
+.gb-stage {
+  margin-top: 0.8rem;
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  border: 2px solid rgba(255, 244, 220, 0.15);
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.5) 1px, transparent 1.5px) 0 0 / 23px 19px,
+    radial-gradient(circle at 70% 60%, rgba(255, 255, 255, 0.35) 1px, transparent 1.5px) 0 0 / 31px 27px,
+    linear-gradient(180deg, #0b1438 0%, #1b2f6e 75%, #dce8f5 75%, #f2f7fc 100%);
+  padding: 0.8rem;
+}
+.gb-tree {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 48 / 64;
+}
+.gb-tree img {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 12px rgba(232, 185, 74, 0.35));
+}
+.gb-orn {
+  position: absolute;
+  width: 1.45rem;
+  height: 1.45rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--n);
+  font-size: 0.8rem;
+  line-height: 1;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+  animation: orn-sway 3s ease-in-out infinite;
+  transform-origin: 50% -40%;
+}
+.gb-orn:hover,
+.gb-orn:focus-visible,
+.gb-orn.on {
+  z-index: 2;
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 14px 4px rgba(232, 185, 74, 0.8);
+}
+.gb-orn.on {
+  width: 1.85rem;
+  height: 1.85rem;
+  font-size: 1rem;
+}
+@keyframes orn-sway {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) rotate(-6deg);
+  }
+  50% {
+    transform: translate(-50%, -50%) rotate(6deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gb-orn {
+    animation: none;
+  }
+}
+.gb-side {
+  min-width: 0;
+}
+.gb-empty {
+  padding: 1rem 0;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--ivory);
+}
+.gb-hint {
+  margin-top: 0.6rem;
+  display: inline-block;
+  background: rgba(11, 18, 48, 0.75);
+  padding: 0.15rem 0.35rem;
+  font-size: 0.7rem;
+}
+.gb-note {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 7rem;
+  border: 2px solid var(--ink);
+  background: color-mix(in srgb, var(--n) 45%, #fff8e6);
+  color: var(--ink);
+  padding: 1.1rem 0.75rem 0.5rem;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+  animation: rise 0.18s steps(4);
+}
+.gb-note.mine {
+  outline: 2px dashed var(--ivory);
+  outline-offset: 2px;
+}
+.gb-pin {
+  position: absolute;
+  left: 50%;
+  top: -0.85rem;
+  transform: translateX(-50%);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+.gb-body {
+  flex: 1;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gb-meta {
+  margin-top: 0.5rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  opacity: 0.75;
+}
+/* 쓰기 */
+.gb-form {
+  margin-top: 0.8rem;
+}
+.gb-form textarea {
+  width: 100%;
+  resize: none;
+  border: 2px solid rgba(255, 244, 220, 0.3);
+  background: rgba(11, 18, 48, 0.7);
+  padding: 0.6rem;
+  font-size: 1rem;
+  outline: none;
+  user-select: text;
+}
+.gb-form textarea:focus {
+  border-color: var(--gold);
+}
+.gb-form textarea::placeholder {
+  color: rgba(255, 244, 220, 0.4);
+}
+.gb-form-row {
+  margin-top: 0.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.gb-picks {
+  display: flex;
+  gap: 0.2rem;
+  flex-wrap: wrap;
+}
+.gb-picks button {
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid transparent;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.gb-picks button.on,
+.gb-picks button:focus-visible {
+  border-color: var(--gold);
+  background: rgba(232, 185, 74, 0.2);
+}
+.gb-count {
+  margin-left: auto;
+  font-size: 0.72rem;
+  opacity: 0.5;
+}
+.gb-sign {
+  margin-top: 0.35rem;
+  font-size: 0.72rem;
+  opacity: 0.7;
+}
+/* 걸린 방명록 전체 */
+.gb-list {
+  margin-top: 0.8rem;
+  border-top: 2px solid rgba(255, 244, 220, 0.15);
+  padding-top: 0.5rem;
+}
+.gb-list button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.35rem;
+  text-align: left;
+  font-size: 0.8rem;
+}
+.gb-list button:hover,
+.gb-list button.on {
+  background: rgba(232, 185, 74, 0.15);
+}
+.gb-list .when {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  opacity: 0.55;
+}
+@media (max-width: 480px) {
+  .guestbook-overlay {
+    padding: 3.5rem 0.5rem 0.5rem;
+  }
+  .gb-stage {
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: 0.6rem;
+  }
+  .gb-orn {
+    width: 1.1rem;
+    height: 1.1rem;
+    font-size: 0.6rem;
+  }
+  .gb-orn.on {
+    width: 1.4rem;
+    height: 1.4rem;
+    font-size: 0.8rem;
+  }
+  .gb-form-row .primary-btn {
+    width: 100%;
+  }
+}
+
+/* 섬 화면의 트리에 달린 방명록 오너먼트 (그림 한 칸 = var(--t) × var(--k)) */
+.tree-orn {
+  position: absolute;
+  width: max(5px, calc(var(--t) * var(--k) * 4));
+  height: max(5px, calc(var(--t) * var(--k) * 4));
+  transform: translate(-50%, -50%);
+  border: max(1px, calc(var(--t) * var(--k) * 0.7)) solid var(--ink);
+  border-radius: 999px;
+  background: radial-gradient(circle at 32% 30%, #fff 0 18%, transparent 22%), var(--n);
+  box-shadow: 0 0 calc(var(--t) * var(--k) * 3) var(--n);
+  animation: tree-twinkle 2.6s ease-in-out infinite;
+}
+@keyframes tree-twinkle {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.45);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-orn {
+    animation: none;
+  }
+}
+.tree-count {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translate(-50%, 35%);
+  white-space: nowrap;
+  border: 2px solid var(--ink);
+  background: rgba(255, 244, 220, 0.92);
+  padding: 2px 5px;
+  font-family: var(--pixel);
+  font-size: max(9px, calc(var(--t) * 4.5));
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ink);
+}
