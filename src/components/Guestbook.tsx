@@ -24,7 +24,7 @@ function ago(iso: string) {
  */
 const TREE_W = 48;
 const TREE_H = 64;
-const SLOTS: { x: number; y: number }[] = [
+export const TREE_SLOTS: { x: number; y: number }[] = [
   [17, 1],
   [23, 1],
   [29, 2],
@@ -120,7 +120,7 @@ export default function Guestbook({
   if (!island || !tree) return null;
   const color = islandColor(island);
   const count = Array.from(text).length;
-  const hung = (entries ?? []).slice(0, SLOTS.length);
+  const hung = (entries ?? []).slice(0, TREE_SLOTS.length);
   const shown = (entries ?? []).find((e) => e.id === openId) ?? hung[0] ?? null;
 
   return (
@@ -171,8 +171,8 @@ export default function Guestbook({
                     type="button"
                     className={`gb-orn ${shown?.id === e.id ? "on" : ""}`}
                     style={{
-                      left: `${SLOTS[i].x}%`,
-                      top: `${SLOTS[i].y}%`,
+                      left: `${TREE_SLOTS[i].x}%`,
+                      top: `${TREE_SLOTS[i].y}%`,
                       ["--n" as string]: from ? islandColor(from) : "#fde68a",
                       animationDelay: `${(i % 5) * -0.6}s`,
                     }}

@@ -187,6 +187,7 @@ function supabaseWorld(): World {
       const saved = cleanEntry(data);
       if (!saved) throw new Error("bad guestbook row");
       channel?.send({ type: "broadcast", event: "guestbook", payload: saved });
+      guestbook.emit(saved);
       return saved;
     },
     onGuestbook: guestbook.add,
@@ -327,6 +328,7 @@ function localWorld(): World {
       const saved: GuestbookEntry = { ...e, id: uid(), created_at: new Date().toISOString() };
       write(GB_KEY, [saved, ...read<GuestbookEntry>(GB_KEY)].slice(0, 500));
       bc?.postMessage({ type: "guestbook", payload: saved });
+      guestbook.emit(saved);
       return saved;
     },
     onGuestbook: guestbook.add,
