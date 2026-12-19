@@ -708,6 +708,8 @@ function IdCard({ me, onGo, onRestart }: { me: Me; onGo: () => void; onRestart: 
   const island = ISLAND_BY_ID[me.islandId];
   const color = islandColor(island);
   const [copied, setCopied] = useState(false);
+  // 다시 받으면 지금 닉네임이 사라지므로 한 번 더 눌러야 한다
+  const [confirming, setConfirming] = useState(false);
   const date = new Date(me.issuedAt);
   const share = async () => {
     const text = `나는 크리스마스 솔로 제도의 ${island.name} ${island.emoji} 주민이 됐다. "${me.comment}" 너는 어느 섬이야?`;
@@ -759,8 +761,12 @@ function IdCard({ me, onGo, onRestart }: { me: Me; onGo: () => void; onRestart: 
             내 섬 보러 가기
           </button>
         </div>
-        <button onClick={onRestart} className="mt-3 w-full text-xs text-white/50 underline-offset-4 hover:underline">
-          다시 입국 심사 받기
+        <button
+          onClick={() => (confirming ? onRestart() : setConfirming(true))}
+          onBlur={() => setConfirming(false)}
+          className="secondary-btn mt-3 w-full text-sm"
+        >
+          {confirming ? "지금 닉네임은 사라져요. 한 번 더 누르면 다시 받아요" : "🔄 다른 섬으로 다시 배정받기 (입국 심사 다시)"}
         </button>
       </div>
     </div>

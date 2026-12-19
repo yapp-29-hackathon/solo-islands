@@ -597,6 +597,21 @@ input {
 .sprite.sit {
   clip-path: inset(0 0 19% 0);
 }
+/* 감춘 다리 자리에 앞으로 내민 신발 두 짝을 그려, 걸터앉은 것으로 읽히게 한다 */
+.sit-feet {
+  display: flex;
+  gap: calc(var(--t) * 2);
+  height: calc(var(--t) * 3);
+  margin-top: calc(var(--t) * -5.5);
+  margin-bottom: calc(var(--t) * 2.5);
+}
+.sit-feet i {
+  box-sizing: border-box;
+  width: calc(var(--t) * 5);
+  height: calc(var(--t) * 3);
+  border: var(--t) solid #2b2140;
+  background: #5a3b2a;
+}
 .sprite.walk {
   animation: bob 0.72s steps(2) infinite;
 }

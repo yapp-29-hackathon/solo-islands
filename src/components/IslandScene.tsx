@@ -1210,6 +1210,12 @@ export default function IslandScene({
               style={{ transform: `scaleX(${a.dir})` }}
               draggable={false}
             />
+            {a.sit !== undefined && (
+              <div className="sit-feet" aria-hidden>
+                <i />
+                <i />
+              </div>
+            )}
             <div className={`tag ${a.npc ? "tag-noel" : ""}`}>
               {/* 이름 앞 점은 그 사람이 사는 섬의 색 */}
               {!a.npc && <span className="tag-dot" style={{ background: a.color }} aria-hidden />}
