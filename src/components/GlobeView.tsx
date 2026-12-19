@@ -618,6 +618,8 @@ const ZOOM_ENTER_ALTITUDE = 0.33;
 
 export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flight, onSelect, onZoomInto, inRoom }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
+  /** 광장(섬 화면)이 지구본을 다 가리고 있는 동안은 그리지 않는다 */
+  const hiddenRef = useRef(false);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -781,9 +783,10 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     let raf = 0;
     if (!reduced) {
       const loop = (time: number) => {
+        raf = requestAnimationFrame(loop);
+        if (hiddenRef.current) return;
         drawAurora(time);
         for (const b of bergs) b.m.position.copy(b.base).addScaledVector(b.up, 0.12 * Math.sin(time * 0.0012 + b.ph));
-        raf = requestAnimationFrame(loop);
       };
       raf = requestAnimationFrame(loop);
     }
@@ -854,7 +857,10 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
   // 확대해서 들어갔던 광장에서 나오면 섬이 한눈에 보이는 거리로 물러난다
   useEffect(() => {
     const g = globeRef.current;
-    if (!g || inRoom) return;
+    hiddenRef.current = inRoom;
+    if (!g) return;
+    if (inRoom) return void g.pauseAnimation();
+    g.resumeAnimation();
     const pov = g.pointOfView();
     if (pov.altitude < 0.6) g.pointOfView({ ...pov, lat: pov.lat - 8, altitude: 0.95 * portraitZoom() }, 700);
   }, [inRoom]);

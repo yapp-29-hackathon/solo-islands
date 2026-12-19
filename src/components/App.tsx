@@ -370,7 +370,8 @@ export default function App() {
 
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-polar text-white">
-      <Snow />
+      {/* 광장은 배경이 불투명해서 바깥 눈이 안 보인다 */}
+      {!room && <Snow />}
       <div className="absolute inset-0">
         <GlobeView
           stats={stats}
