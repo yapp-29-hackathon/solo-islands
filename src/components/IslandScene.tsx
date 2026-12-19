@@ -115,8 +115,18 @@ const FIRE_SEATS: { x: number; y: number; dir: 1 | -1 }[] = [
   { x: 0.28, y: 0.775, dir: 1 },
   { x: 0.28, y: 0.72, dir: -1 },
 ];
+// 벤치(가로 36칸)에는 가운데에서 왼쪽·오른쪽으로 한 자리씩, 둘이 앉는다
+const benchSeats = (x: number, y: number): { x: number; y: number; dir: 1 | -1 }[] => [
+  { x: x - 0.016, y, dir: 1 },
+  { x: x + 0.016, y, dir: -1 },
+];
+const BENCH_OUT = { x: 0.71, y: 0.71 };
+const BENCH_IN = { x: 0.26, y: 0.72 };
 // 다른 사람이 자리에서 이만큼(화면 픽셀) 안에 있으면 찬 자리로 본다
 const SEAT_PX = 10;
+// 앉으면 띄우는 말. 일어나면(움직이면) 지운다.
+const SIT_FIRE = "🔥 불멍 중… 따뜻하다";
+const SIT_BENCH = "🪑 벤치에 앉아 쉬는 중…";
 type SnowmanFx = Extract<FxPayload, { kind: "snowman" }>;
 type BurstFx = Extract<FxPayload, { kind: "burst" }>;
 /** 굴리던 눈덩이가 사람에 부딪혀 터진 자리 */
@@ -547,7 +557,8 @@ export default function IslandScene({
       const moving = vx !== 0 || vy !== 0;
       if (moving && sitting.current) {
         sitting.current = false;
-        if (me && bubbles.current.get(me.nickname)?.body.startsWith("🔥 불멍")) bubbles.current.delete(me.nickname);
+        const said = me && bubbles.current.get(me.nickname)?.body;
+        if (me && (said === SIT_FIRE || said === SIT_BENCH)) bubbles.current.delete(me.nickname);
       }
       if (moving) {
         const len = Math.hypot(vx, vy);
@@ -724,19 +735,19 @@ export default function IslandScene({
     setText((t) => (npc.call.test(t) ? t : `${npc.name}, ${t}`));
     inputRef.current?.focus();
   };
-  // 모닥불 둘레 자리 넷 중 남이 없는 곳에 앉는다. 다 차 있으면 못 앉는다.
-  const sitByFire = () => {
+  // 자리 중 남이 없는 곳에서 가장 가까운 데 앉는다. 다 차 있으면 못 앉는다.
+  const sitAt = (seats: { x: number; y: number; dir: 1 | -1 }[], body: string) => {
     const taken = (seat: { x: number; y: number }) =>
       others.some((u) => {
         const r = remotes.current.get(u.key);
         return !!r && Math.hypot((r.tx - seat.x) * dims.w, (r.ty - seat.y) * dims.h * view.k) < SEAT_PX;
       });
     const s = meState.current;
-    const free = FIRE_SEATS.filter((seat) => !taken(seat)).sort(
+    const free = seats.filter((seat) => !taken(seat)).sort(
       (a, b) => Math.hypot(a.x - s.x, a.y - s.y) - Math.hypot(b.x - s.x, b.y - s.y),
     );
     if (!free.length) {
-      say("자리가 다 찼어요… 🔥 조금 기다려 볼까요?");
+      say("자리가 다 찼어요… 조금 기다려 볼까요?");
       return;
     }
     const seat = free[0];
@@ -745,8 +756,9 @@ export default function IslandScene({
     target.current = null;
     sitting.current = true;
     pending.current = {};
-    say("🔥 불멍 중… 따뜻하다");
+    say(body);
   };
+  const sitByFire = () => sitAt(FIRE_SEATS, SIT_FIRE);
   const goInside = (v: boolean, pos: { x: number; y: number }) => {
     insideRef.current = v;
     setInside(v);
@@ -894,7 +906,7 @@ export default function IslandScene({
     { s: TEAM.firePit(), x: 0.28, y: 0.745, glow: "fire", solid: { w: 0.9, d: 0.5 }, act: { label: "불 쬐기", run: sitByFire } },
     { s: TEAM.flame(Math.floor(now / 160)), x: 0.28, y: 0.745, lift: 3, dy: 5 },
     ...FIRE_SEATS.map((seat): Prop => ({ s: TEAM.logSeat(), x: seat.x, y: seat.y })),
-    { s: TEAM.bench(), x: 0.71, y: 0.71, solid: { w: 0.95, d: 0.3 } },
+    { s: TEAM.bench(), ...BENCH_OUT, solid: { w: 0.95, d: 0.3 }, act: { label: "벤치에 앉기", run: () => sitAt(benchSeats(BENCH_OUT.x, BENCH_OUT.y), SIT_BENCH) } },
     { s: TEAM.bush(2), x: 0.2, y: 0.67 },
     { s: TEAM.bush(5), x: 0.8, y: 0.66 },
     { s: TEAM.candyCane(), x: 0.465, y: 0.835 },
@@ -910,7 +922,7 @@ export default function IslandScene({
     { s: TEAM.logSeat(), x: 0.58, y: 0.64 },
     { s: TEAM.bigTree(), x: 0.78, y: 0.6, k: 0.55, solid: { w: 0.5, d: 0.22 } },
     { s: TEAM.gifts(), x: 0.71, y: 0.63, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
-    { s: TEAM.bench(), x: 0.26, y: 0.72, solid: { w: 0.95, d: 0.3 } },
+    { s: TEAM.bench(), ...BENCH_IN, solid: { w: 0.95, d: 0.3 }, act: { label: "벤치에 앉기", run: () => sitAt(benchSeats(BENCH_IN.x, BENCH_IN.y), SIT_BENCH) } },
   ];
   const props: Prop[] = inside
     ? indoor
