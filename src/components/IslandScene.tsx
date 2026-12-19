@@ -1551,6 +1551,17 @@ export default function IslandScene({
             <input
               ref={inputRef}
               value={text}
+              // 브라우저 자동완성·비밀번호 관리자가 저장된 아이디를 대화칸에 채우지 않게 한다
+              type="text"
+              name="solo-chat-message"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
+              data-form-type="other"
               onChange={(e) => setText(Array.from(e.target.value).slice(0, 120).join(""))}
               placeholder={
                 nearOn
