@@ -85,12 +85,12 @@ const FORTUNES = [
 ];
 const GIFTS = ["🧦 털양말이 나왔다!", "🍫 초콜릿 한 상자!", "🧸 곰인형이 안아 줬다", "📮 '잘 버텼어' 쪽지", "🍗 치킨 쿠폰!", "🎧 캐럴 없는 플레이리스트"];
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
-/** 크리스마스섬의 YAPP 친구들에게 인사하면 나오는 말 (내 말풍선으로 뜬다) */
+/** 크리스마스섬의 YAPP 친구들에게 인사하면 그 친구 머리 위에 뜨는 말 (내 화면에만 보인다) */
 const YAPP_LINES = [
   "🐥 얍! 메리 솔로 크리스마스!",
-  "💻 YAPP 친구들: 마감 전까지 커밋 한 번만 더!",
-  "🎅 YAPP 친구들: 오늘 밤 산타는 노트북으로 일해요.",
-  "🦌 YAPP 친구들: 솔로여도 같이 있으면 덜 추워요!",
+  "💻 마감 전까지 커밋 한 번만 더!",
+  "🎅 오늘 밤 산타는 노트북으로 일해요.",
+  "🦌 솔로여도 같이 있으면 덜 추워요!",
 ];
 type Bubble = { body: string; at: number; near?: boolean };
 /** 숫자 1~4로 띄우는 감정 표현 */
@@ -304,6 +304,8 @@ export default function IslandScene({
   const jumpAt = useRef(0);
   /** 다음 프레임에 위치를 바로 보낸다 (점프 등) */
   const pending = useRef<{ jump?: boolean } | null>(null);
+  /** 방금 인사한 YAPP 친구(0~2)와 그 친구가 한 말 */
+  const yappSay = useRef<{ i: number; body: string; at: number } | null>(null);
   const sitting = useRef(false);
   /** 앉아 있을 때 몸을 내려 그리는 칸 수 (자리마다 다르다) */
   const sitDown = useRef(0);
@@ -924,6 +926,8 @@ export default function IslandScene({
     /** 지나갈 수 없는 밑동. w는 그림 너비 중 막는 비율, d는 그림 너비에 대한 앞뒤 깊이 */
     solid?: { w: number; d: number };
     act?: { label: string; run: () => void };
+    /** 소품 머리 위에 띄우는 말풍선 */
+    say?: string;
   };
   const landmark = landmarkSprite(room);
   const pines: [number, number, number][] = isHub
@@ -976,7 +980,8 @@ export default function IslandScene({
           y: i === 1 ? 0.7 : 0.69,
           // 셋이 번갈아 살짝 들썩인다
           dy: Math.floor(now / 400 + i) % 2,
-          act: { label: "YAPP 친구들에게 인사하기", run: () => say(pick(YAPP_LINES)) },
+          say: yappSay.current?.i === i && now - yappSay.current.at < BUBBLE_MS ? yappSay.current.body : undefined,
+          act: { label: "YAPP 친구들에게 인사하기", run: () => void (yappSay.current = { i, body: pick(YAPP_LINES), at: performance.now() }) },
         })),
       ]
     : [
@@ -1005,7 +1010,8 @@ export default function IslandScene({
   const acts: Act[] = [
     ...props.flatMap((p) => (p.act ? [{ x: p.x, y: p.y, ...p.act }] : [])),
     ...(npc && !inside ? [{ ...npcPos, label: `${npc.name}에게 말 걸기`, run: callNpc }] : []),
-    ...(inside ? [{ x: 0.5, y: ROOM.y1, label: "밖으로 나가기", run: leaveLodge }] : []),
+    // 섬 아래 다리 끝에서는 지도로 나가 다른 섬을 고를 수 있다 (기준점을 바닥 밖에 둬서 다리 근처에서만 뜬다)
+    ...(inside ? [{ x: 0.5, y: ROOM.y1, label: "밖으로 나가기", run: leaveLodge }] : [{ x: 0.5, y: 0.9, label: "다리 건너 다른 섬 가기", run: onExit }]),
   ];
   let nearest: Act | null = null;
   if (me) {
@@ -1099,6 +1105,11 @@ export default function IslandScene({
             }}
           >
             <img alt="" src={p.s.src} draggable={false} style={{ aspectRatio: `${p.s.w} / ${p.s.h}` }} />
+            {p.say && (
+              <div className="say" style={{ left: "50%", translate: "-50% 0" }}>
+                {p.say}
+              </div>
+            )}
             {p.kind === "lodge" && (
               <>
                 <span className="lodge-sign">
