@@ -254,6 +254,8 @@ export default function App() {
     [world, counts, addResidentLocal],
   );
 
+  /** 지도에서 섬을 누른 시각. 바로 이어서 한 번 더 누르면(더블클릭) 안내 카드를 건너뛰고 이동한다. */
+  const lastPick = useRef(0);
   const enterRoom = (id: string) => {
     // 날아가는 중이거나 이미 그 대피소에 있으면 다시 출발하지 않는다 (가려진 버튼이 키보드로 눌리는 경우)
     if (flight || room === id) return;
@@ -350,7 +352,8 @@ export default function App() {
             }
           }}
           onSelect={(id) => {
-            if (phase !== "map") return;
+            if (phase !== "map" || flight) return;
+            lastPick.current = Date.now();
             setSelectedId(id);
             setFocusId(id);
           }}
@@ -437,6 +440,7 @@ export default function App() {
           stat={stats[selectedId]}
           residents={residents}
           me={me}
+          pickedAt={lastPick}
           onClose={() => setSelectedId(null)}
           onEnter={() => enterRoom(selectedId)}
           onApply={() => {
@@ -713,10 +717,12 @@ function IslandPanel({
   stat,
   residents,
   me,
+  pickedAt,
   onClose,
   onEnter,
   onApply,
 }: {
+  pickedAt: { current: number };
   id: string;
   stat: IslandStat;
   residents: Resident[];
@@ -731,7 +737,17 @@ function IslandPanel({
   const stories = residents.filter((r) => (isHub || r.island_id === id) && r.reason && !r.flagged).slice(0, 4);
   const color = islandColor(island);
   return (
-    <div className="overlay overlay-light" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="overlay overlay-light"
+      onPointerDownCapture={(e) => {
+        // 섬을 더블클릭하면 두 번째 클릭은 방금 뜬 이 카드에 떨어진다. 들어갈 수 있는 섬이면 바로 이동한다.
+        if (Date.now() - pickedAt.current > 450) return;
+        pickedAt.current = 0;
+        e.stopPropagation();
+        if (canEnter) onEnter();
+      }}
+      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+    >
       <div className="card island-card w-full max-w-md" style={{ ["--c" as string]: color }}>
         <button onClick={onClose} className="island-close" aria-label="닫기">
           ×
@@ -775,9 +791,12 @@ function IslandPanel({
         )}
         <div className="mt-5">
           {canEnter ? (
-            <button onClick={onEnter} className="primary-btn w-full">
-              🔥 대피소 입장하기
-            </button>
+            <>
+              <button onClick={onEnter} className="primary-btn w-full">
+                🔥 대피소 입장하기
+              </button>
+              <p className="mt-2 text-center text-[11px] text-white/50">섬을 더블클릭하면 이 안내 없이 바로 이동해요</p>
+            </>
           ) : me ? (
             <p className="story text-center">
               이 섬은 주민만 들어갈 수 있어요. 크리스마스섬에서는 누구나 만날 수 있어요!
