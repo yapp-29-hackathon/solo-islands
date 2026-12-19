@@ -70,7 +70,7 @@ type Props = {
 };
 
 const BUBBLE_MS = 7000;
-const SPEED_PX = 230;
+const SPEED_PX = 115;
 
 export default function IslandScene({
   room,
@@ -309,15 +309,17 @@ export default function IslandScene({
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("[data-ui]")) return;
+    inputRef.current?.blur();
+    // 클릭으로는 움직이지 않는다. 키보드가 없는 터치 화면만 눌러서 걷는다.
+    if (!matchMedia("(pointer: coarse)").matches) return;
     const rect = sceneRef.current!.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const y = FLOOR.cy + ((e.clientY - rect.top) / rect.height - view.cy) / view.k;
     target.current = clampToFloor(x, y);
-    inputRef.current?.blur();
   };
 
   const now = performance.now();
-  const walkFrame = (1 + (Math.floor(now / 150) % 2)) as 1 | 2;
+  const walkFrame = (1 + (Math.floor(now / 300) % 2)) as 1 | 2;
   // 노엘·물범은 가끔 눈을 깜빡인다
   const idleFrame = (Math.floor(now / 180) % 22 === 0 ? 2 : Math.floor(now / 700) % 2) as 0 | 1 | 2;
   const bubbleFor = (name: string) => {

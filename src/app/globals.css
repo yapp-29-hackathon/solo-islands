@@ -585,7 +585,7 @@ input {
   }
 }
 .sprite.walk {
-  animation: bob 0.36s steps(2) infinite;
+  animation: bob 0.72s steps(2) infinite;
 }
 @keyframes bob {
   50% {
