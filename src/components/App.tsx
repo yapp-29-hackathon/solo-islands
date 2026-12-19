@@ -13,6 +13,7 @@ import {
   getWorld,
   randomNickname,
   type ChatMessage,
+  type FxPayload,
   type MovePayload,
   type PresenceUser,
   type Resident,
@@ -100,6 +101,7 @@ export default function App() {
   const sessionKey = useRef<string>("");
   const roomRef = useRef<string | null>(null);
   const moveBus = useRef<((m: MovePayload) => void) | null>(null);
+  const fxBus = useRef<((m: FxPayload) => void) | null>(null);
   roomRef.current = room;
 
   // 저장된 주민증 불러오기 + 주민 목록
@@ -166,6 +168,7 @@ export default function App() {
         },
         onPresence: setPresence,
         onMove: (m) => moveBus.current?.(m),
+        onFx: (m) => fxBus.current?.(m),
       },
     );
     return off;
@@ -400,7 +403,7 @@ export default function App() {
           <h1 className="title whitespace-nowrap text-lg sm:text-3xl">
             🎄 크리스마스 <span className="text-sky-200">솔로 제도</span>
           </h1>
-          <p className="mt-1 whitespace-nowrap text-xs text-sky-100/80 sm:text-sm">
+          <p className="mt-1 whitespace-nowrap text-sm text-sky-100/90 sm:text-base">
             누적 주민 {population}명 · 지금 {onlineTotal}명 접속 중
           </p>
           {me && (
@@ -492,6 +495,8 @@ export default function App() {
           presence={presence}
           messages={messages}
           moveBus={moveBus}
+          fxBus={fxBus}
+          sendFx={world.sendFx}
           population={stats[room]?.population ?? 0}
           look={look}
           onLook={(seed) => {

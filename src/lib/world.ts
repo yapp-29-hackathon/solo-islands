@@ -49,11 +49,38 @@ export type MovePayload = {
   islandId: string | null;
 };
 
+/** 광장의 짧은 몸짓: 감정 표현(머리 위 이모지)과 눈덩이 던지기. DB에 남기지 않는다. */
+export type FxPayload =
+  | { kind: "emote"; key: string; room: string; emote: number }
+  | { kind: "snow"; key: string; room: string; x: number; y: number; tx: number; ty: number; hit: string | null };
+
+/** 남이 보낸 몸짓은 모양과 범위를 다시 맞춘다. 이상하면 버린다. */
+export function cleanFx(v: unknown): FxPayload | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const str = (s: unknown) => (typeof s === "string" && s.length <= 80 ? s : null);
+  const num = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.min(1.5, Math.max(-0.5, n)) : null);
+  const key = str(o.key);
+  const room = str(o.room);
+  if (!key || !room) return null;
+  if (o.kind === "emote") {
+    const e = typeof o.emote === "number" ? Math.floor(o.emote) : -1;
+    return e >= 0 && e < 4 ? { kind: "emote", key, room, emote: e } : null;
+  }
+  if (o.kind === "snow") {
+    const [x, y, tx, ty] = [num(o.x), num(o.y), num(o.tx), num(o.ty)];
+    if (x === null || y === null || tx === null || ty === null) return null;
+    return { kind: "snow", key, room, x, y, tx, ty, hit: str(o.hit) };
+  }
+  return null;
+}
+
 export type WorldHandlers = {
   onResident: (r: Resident) => void;
   onMessage: (m: ChatMessage) => void;
   onPresence: (users: PresenceUser[]) => void;
   onMove: (m: MovePayload) => void;
+  onFx: (m: FxPayload) => void;
 };
 
 export interface World {
@@ -70,6 +97,7 @@ export interface World {
   connect(me: PresenceUser, handlers: WorldHandlers): () => void;
   updatePresence(me: PresenceUser): void;
   sendMove(m: MovePayload): void;
+  sendFx(m: FxPayload): void;
 }
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -149,6 +177,10 @@ function supabaseWorld(): World {
           handlers.onMessage(payload as ChatMessage),
         )
         .on("broadcast", { event: "move" }, ({ payload }) => handlers.onMove(payload as MovePayload))
+        .on("broadcast", { event: "fx" }, ({ payload }) => {
+          const fx = cleanFx(payload);
+          if (fx) handlers.onFx(fx);
+        })
         .on("presence", { event: "sync" }, () => {
           const state = ch.presenceState<PresenceUser>();
           const users: PresenceUser[] = Object.values(state)
@@ -181,6 +213,9 @@ function supabaseWorld(): World {
     updatePresence(me) {
       meRef = me;
       if (channel?.state === "joined") void channel.track(me);
+    },
+    sendFx(m) {
+      channel?.send({ type: "broadcast", event: "fx", payload: m });
     },
     sendMove(m) {
       channel?.send({ type: "broadcast", event: "move", payload: m });
@@ -248,6 +283,10 @@ function localWorld(): World {
           if (type === "resident") handlers.onResident(payload);
           if (type === "message") handlers.onMessage(payload);
           if (type === "move") handlers.onMove(payload);
+          if (type === "fx") {
+            const fx = cleanFx(payload);
+            if (fx) handlers.onFx(fx);
+          }
           if (type === "presence") {
             peers.set(payload.key, { ...payload, look: cleanLook(payload.look), ts: Date.now() });
             emitPresence();
@@ -268,6 +307,9 @@ function localWorld(): World {
     updatePresence(me) {
       meRef = me;
       bc?.postMessage({ type: "presence", payload: me });
+    },
+    sendFx(m) {
+      bc?.postMessage({ type: "fx", payload: m });
     },
     sendMove(m) {
       bc?.postMessage({ type: "move", payload: m });

@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { CHRISTMAS_ID, ISLAND_BY_ID, islandColor } from "@/lib/islands";
-import type { ChatMessage, MovePayload, PresenceUser } from "@/lib/world";
+import type { ChatMessage, FxPayload, MovePayload, PresenceUser } from "@/lib/world";
 import { TEAM, groundGrid, groundRects, landmarkSprite, type Sprite } from "./pixelArt";
 
 /* ---------------- 섬 바닥 ---------------- */
@@ -44,6 +44,14 @@ const depthIn = (o: Solid, x: number, y: number) => ((x - o.x) / o.rx) ** 2 + ((
 
 type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number };
 type Bubble = { body: string; at: number; near?: boolean };
+/** 숫자 1~4로 띄우는 감정 표현 */
+const EMOTES = ["❤️", "😭", "😂", "🎄"];
+const EMOTE_MS = 2200;
+const SPLAT_MS = 1500;
+const BALL_MS = 420;
+/** 눈덩이가 날아가는 거리(화면 픽셀) */
+const THROW_PX = 330;
+type Ball = { id: number; x: number; y: number; tx: number; ty: number; at: number; hit: string | null };
 /** 이만큼(화면 픽셀) 안에 있으면 '가까이 있는 사람' */
 const NEAR_PX = 170;
 
@@ -54,6 +62,8 @@ type Props = {
   presence: PresenceUser[];
   messages: ChatMessage[];
   moveBus: MutableRefObject<((m: MovePayload) => void) | null>;
+  fxBus: MutableRefObject<((m: FxPayload) => void) | null>;
+  sendFx: (m: FxPayload) => void;
   noelName: string;
   noelBusy: boolean;
   onSend: (body: string) => void;
@@ -79,6 +89,8 @@ export default function IslandScene({
   presence,
   messages,
   moveBus,
+  fxBus,
+  sendFx,
   noelName,
   noelBusy,
   onSend,
@@ -118,6 +130,12 @@ export default function IslandScene({
   const meState = useRef({ ...spawnFor(sessionKey), dir: 1 as 1 | -1, moving: false });
   const keys = useRef(new Set<string>());
   const target = useRef<{ x: number; y: number } | null>(null);
+  // 감정 표현·눈싸움: 누가 언제 무엇을 했는지만 들고 있다가 그릴 때 시간으로 걸러 낸다
+  const emotes = useRef(new Map<string, { e: number; at: number }>());
+  const splats = useRef(new Map<string, number>());
+  const balls = useRef<Ball[]>([]);
+  const lastFx = useRef(0);
+  const actRef = useRef<{ throwSnow: () => void; emote: (e: number) => void }>({ throwSnow: () => {}, emote: () => {} });
   const remotes = useRef(new Map<string, Remote>());
   const bubbles = useRef(new Map<string, Bubble>());
   const seenIds = useRef(new Set<string>());
@@ -159,6 +177,29 @@ export default function IslandScene({
     };
   }, [moveBus, room, sessionKey]);
 
+  /** 눈덩이를 날리고, 날아가는 시간이 지나면 맞은 사람에게 눈 범벅을 남긴다 */
+  function launch(m: Extract<FxPayload, { kind: "snow" }>) {
+    const t = performance.now();
+    balls.current.push({ id: t + Math.random(), x: m.x, y: m.y, tx: m.tx, ty: m.ty, at: t, hit: m.hit });
+    if (!m.hit) return;
+    splats.current.set(m.hit, t + BALL_MS);
+    if (m.hit === "noel") bubbles.current.set(noelName, { body: "앗, 차가워! ❄️ 눈싸움은 크리스마스의 꽃이지!", at: t + BALL_MS });
+  }
+  const launchRef = useRef(launch);
+  launchRef.current = launch;
+
+  // 다른 사람의 감정 표현·눈덩이 수신
+  useEffect(() => {
+    fxBus.current = (m) => {
+      if (m.room !== room || m.key === sessionKey) return;
+      if (m.kind === "emote") emotes.current.set(m.key, { e: m.emote, at: performance.now() });
+      else launchRef.current(m);
+    };
+    return () => {
+      fxBus.current = null;
+    };
+  }, [fxBus, room, sessionKey]);
+
   // 새 메시지 → 말풍선
   useEffect(() => {
     const now = performance.now();
@@ -190,6 +231,16 @@ export default function IslandScene({
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (!e.repeat) actRef.current.throwSnow();
+        return;
+      }
+      const digit = /^Digit([1-4])$/.exec(e.code);
+      if (digit) {
+        actRef.current.emote(Number(digit[1]) - 1);
+        return;
+      }
       if (k) {
         e.preventDefault();
         keys.current.add(k);
@@ -309,11 +360,13 @@ export default function IslandScene({
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("[data-ui]")) return;
+    inputRef.current?.blur();
+    // 이동은 키보드로 한다. 키보드가 없는 휴대폰만 누른 곳으로 걸어간다.
+    if (e.pointerType === "mouse") return;
     const rect = sceneRef.current!.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const y = FLOOR.cy + ((e.clientY - rect.top) / rect.height - view.cy) / view.k;
     target.current = clampToFloor(x, y);
-    inputRef.current?.blur();
   };
 
   const now = performance.now();
@@ -381,6 +434,43 @@ export default function IslandScene({
     });
   }
   actors.sort((a, b) => a.y - b.y);
+
+  // 눈덩이: 보는 방향으로 날아가 그 줄에 있는 가장 가까운 사람(노엘 포함)을 맞힌다. 맞았는지는 던진 쪽이 정해 알린다.
+  actRef.current = {
+    throwSnow: () => {
+      const t = performance.now();
+      if (!me || t - lastFx.current < 550) return;
+      lastFx.current = t;
+      const s = meState.current;
+      const H = dims.h * view.k;
+      let hit: Actor | null = null;
+      for (const a of actors) {
+        if (a.mine) continue;
+        const dx = (a.x - s.x) * dims.w * s.dir;
+        const dy = Math.abs((a.y - s.y) * H);
+        if (dx > 8 && dx < THROW_PX && dy < 30 && (!hit || dx < (hit.x - s.x) * dims.w * s.dir)) hit = a;
+      }
+      const m: FxPayload = {
+        kind: "snow",
+        key: sessionKey,
+        room,
+        x: s.x,
+        y: s.y,
+        tx: hit ? hit.x : Math.min(0.98, Math.max(0.02, s.x + (s.dir * THROW_PX) / dims.w)),
+        ty: hit ? hit.y : s.y,
+        hit: hit ? hit.key : null,
+      };
+      launch(m);
+      sendFx(m);
+    },
+    emote: (e: number) => {
+      const t = performance.now();
+      if (!me || t - lastFx.current < 400) return;
+      lastFx.current = t;
+      emotes.current.set(sessionKey, { e, at: t });
+      sendFx({ kind: "emote", key: sessionKey, room, emote: e });
+    },
+  };
 
   // 소품: x·y는 발이 닿는 자리(기준 바닥 좌표), k는 크기 배수. 그림은 팀원 버전과 같은 것을 쓴다.
   type Prop = {
@@ -541,6 +631,25 @@ export default function IslandScene({
           >
             {say && <div className={`say ${a.noel ? "say-noel" : ""} ${say.near ? "say-near" : ""}`}>{say.near ? `🤫 ${say.body}` : say.body}</div>}
             {a.mine && nearOn && <div className="near-ring" aria-hidden />}
+            {(() => {
+              const em = emotes.current.get(a.key);
+              return em && now - em.at < EMOTE_MS ? (
+                <div className="emote" aria-hidden>
+                  {EMOTES[em.e]}
+                </div>
+              ) : null;
+            })()}
+            {(() => {
+              const at = splats.current.get(a.key);
+              return at !== undefined && now >= at && now - at < SPLAT_MS ? (
+                <>
+                  <div className="splat" aria-hidden />
+                  <div className="pow" aria-hidden>
+                    퍽!
+                  </div>
+                </>
+              ) : null;
+            })()}
             {a.noel && noelBusy && <div className="say say-noel">…</div>}
             <img
               alt=""
@@ -562,13 +671,30 @@ export default function IslandScene({
         );
       })}
 
+      {/* 날아가는 눈덩이 */}
+      {(balls.current = balls.current.filter((b) => now - b.at < BALL_MS)).map((b) => {
+        const f = Math.min(1, (now - b.at) / BALL_MS);
+        return (
+          <div
+            key={b.id}
+            className="snowball"
+            aria-hidden
+            style={{
+              left: `${(b.x + (b.tx - b.x) * f) * 100}%`,
+              top: `calc(${sy(b.y + (b.ty - b.y) * f) * 100}% - ${34 + Math.sin(Math.PI * f) * 34}px)`,
+              zIndex: 1500,
+            }}
+          />
+        );
+      })}
+
       {/* 위 막대 */}
       <div data-ui className="scene-top">
         <div className="scene-title">
           <span className="text-3xl">{island.emoji}</span>
           <div>
             <div className="title text-lg leading-tight sm:text-2xl">{island.name} 대피소</div>
-            <div className="whitespace-nowrap text-xs text-emerald-300">
+            <div className="whitespace-nowrap text-sm font-bold text-emerald-300 sm:text-base">
               ● {onlineCount}명 접속 중 <span className="text-amber-200">· 누적 {population}명</span>
             </div>
           </div>
@@ -628,10 +754,22 @@ export default function IslandScene({
 
       {/* 대화 기록 + 입력 */}
       <div data-ui className="scene-bottom">
+        {me && (
+          <div className="fx-bar">
+            <button type="button" onClick={() => actRef.current.throwSnow()} title="눈덩이 던지기 (스페이스)">
+              ❄️ <small>Space</small>
+            </button>
+            {EMOTES.map((em, i) => (
+              <button key={em} type="button" onClick={() => actRef.current.emote(i)} title={`감정 표현 (${i + 1})`}>
+                {em} <small>{i + 1}</small>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="chatlog">
           {log.length === 0 ? (
             <div className="text-white/50">
-              WASD·방향키로 움직이고, Enter로 말해요. 다른 사람 가까이 가면 🤫 버튼으로 그 사람들끼리만 말할 수 있어요.
+              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. 다른 사람 가까이 가면 🤫 버튼으로 그 사람들끼리만 말할 수 있어요.
             </div>
           ) : (
             log.map((m) => (
