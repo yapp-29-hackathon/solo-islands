@@ -70,7 +70,7 @@ type Props = {
 };
 
 const BUBBLE_MS = 7000;
-const SPEED_PX = 230;
+const SPEED_PX = 165;
 
 export default function IslandScene({
   room,
@@ -344,7 +344,6 @@ export default function IslandScene({
     : [];
   const nearOn = nearMode && nearKeys.length > 0;
   const mySeed = look ?? hash(sessionKey) % 9973;
-  const myColor = me ? islandColor(ISLAND_BY_ID[me.islandId]) : "#94a3b8";
 
   type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; noel?: boolean };
   const actors: Actor[] = [
@@ -548,13 +547,17 @@ export default function IslandScene({
               src={
                 a.noel
                   ? TEAM.keeper(idleFrame).src
-                  : TEAM.avatar(a.seed, a.color, a.moving ? walkFrame : 0).src
+                  : TEAM.avatar(a.seed, a.moving ? walkFrame : 0).src
               }
               className={`sprite ${a.moving ? "walk" : ""} ${a.noel ? "sprite-noel" : ""}`}
               style={{ transform: `scaleX(${a.dir})` }}
               draggable={false}
             />
-            <div className={`tag ${a.noel ? "tag-noel" : ""}`}>{a.noel ? "NOEL 섬지기" : a.nickname}</div>
+            <div className={`tag ${a.noel ? "tag-noel" : ""}`}>
+              {/* 이름 앞 점은 그 사람이 사는 섬의 색 */}
+              {!a.noel && <span className="tag-dot" style={{ background: a.color }} aria-hidden />}
+              {a.noel ? "NOEL 섬지기" : a.nickname}
+            </div>
           </div>
         );
       })}
@@ -607,7 +610,7 @@ export default function IslandScene({
                   setPicking(false);
                 }}
               >
-                <img alt="" src={TEAM.avatar(seed, myColor, 0).src} draggable={false} />
+                <img alt="" src={TEAM.avatar(seed, 0).src} draggable={false} />
               </button>
             ))}
           </div>
@@ -619,7 +622,7 @@ export default function IslandScene({
               닫기
             </button>
           </div>
-          <p className="look-note">목도리 색은 내 섬의 색이에요.</p>
+          <p className="look-note">이름 앞 점의 색이 내 섬의 색이에요.</p>
         </div>
       )}
 

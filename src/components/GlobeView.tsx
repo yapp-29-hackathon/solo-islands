@@ -332,6 +332,7 @@ function makeGift(scale: number, red: boolean) {
 /* ---------------- 섬마다 다른 입체 조형물 ---------------- */
 
 const LM_ROCK = lambert("#8b95a8");
+const GHOST_MAT = new THREE.MeshLambertMaterial({ color: "#cfe0ff", transparent: true, opacity: 0.42, flatShading: true, depthWrite: false });
 
 const LM = {
   slate: lambert("#5a6a8c"),
@@ -651,7 +652,7 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
       island: i,
       pop: pops[idx],
       radiusDeg: i.id === CHRISTMAS_ID ? HUB_RADIUS_DEG : radiusFor(pops[idx], maxPop),
-    })).filter((d) => d.id === CHRISTMAS_ID || d.pop > 0);
+    }));
   }, [popKey]);
 
   const onlineKey = ISLANDS.map((i) => stats[i.id]?.online ?? 0).join(",");
@@ -670,7 +671,7 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
   const arcs = useMemo(
     () =>
       islandsData
-        .filter((d) => d.id !== CHRISTMAS_ID)
+        .filter((d) => d.id !== CHRISTMAS_ID && d.pop > 0)
         .map((d) => ({ startLat: 90, startLng: d.lng, endLat: d.lat, endLng: d.lng, color: islandColor(d.island) })),
     [islandsData],
   );
@@ -967,7 +968,13 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
 
   const makeObject = useCallback((d: object) => {
     const o = d as IslandDatum;
-    return makeIsland(o.island, o.pop, o.radiusDeg);
+    const g = makeIsland(o.island, o.pop, o.radiusDeg);
+    // 아직 아무도 없는 섬은 안개 낀 실루엣으로 보여 준다
+    if (o.id !== CHRISTMAS_ID && o.pop === 0)
+      g.traverse((m) => {
+        if (m instanceof THREE.Mesh) m.material = GHOST_MAT;
+      });
+    return g;
   }, []);
   const onObjectClick = useCallback((d: object) => onSelectRef.current((d as IslandDatum).id), []);
   // 이름표는 섬 크기에 맞춰 띄운다 (큰 섬일수록 나무·오두막이 높다)
@@ -978,12 +985,17 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
   const makeLabel = useCallback((d: object) => {
     const { island, pop, online, id, mine } = d as LabelDatum;
     const el = document.createElement("button");
-    el.className = "island-label" + (mine ? " mine" : "") + (id === CHRISTMAS_ID ? " hub" : "");
-    el.innerHTML =
-      `<span class="plate"><span class="nm">${island.emoji} ${island.name}</span>` +
-      `<span class="num"><small class="acc">누적</small>${pop}<small>명</small></span></span>` +
-      (online ? `<span class="ct"><b>● ${online}명 접속 중</b></span>` : "");
-    el.setAttribute("aria-label", `${island.name}, 누적 주민 ${pop}명${online ? `, ${online}명 접속 중` : ""}`);
+    const ghost = id !== CHRISTMAS_ID && pop === 0;
+    el.className = "island-label" + (mine ? " mine" : "") + (id === CHRISTMAS_ID ? " hub" : "") + (ghost ? " ghost" : "");
+    el.innerHTML = ghost
+      ? `<span class="plate"><span class="nm">${island.emoji} ${island.name}</span><span class="num empty">아직 아무도 없어요</span></span>`
+      : `<span class="plate"><span class="nm">${island.emoji} ${island.name}</span>` +
+        `<span class="num"><small class="acc">누적</small>${pop}<small>명</small></span></span>` +
+        (online ? `<span class="ct"><b>● ${online}명 접속 중</b></span>` : "");
+    el.setAttribute(
+      "aria-label",
+      ghost ? `${island.name}, 아직 아무도 없어요` : `${island.name}, 누적 주민 ${pop}명${online ? `, ${online}명 접속 중` : ""}`,
+    );
     el.style.pointerEvents = "auto";
     el.onclick = (e) => {
       e.stopPropagation();

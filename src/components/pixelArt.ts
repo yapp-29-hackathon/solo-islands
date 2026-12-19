@@ -748,6 +748,7 @@ const C_SKIN = ["#ffe6cf", "#fbd5b0", "#eebd92", "#cf9568", "#96623f"];
 const C_HAIR = ["#3b2b33", "#6b4226", "#a8683a", "#e2b558", "#f08a5d", "#e8799e", "#9a7ad8", "#4a6fc2", "#2f8a6a", "#cfc8dc", "#c2413b"];
 const C_EYE = ["#5a3b8c", "#2f6fb5", "#2f8a5a", "#9a5a2a", "#c2413b", "#3a3f5a"];
 const C_COAT = ["#fdf6ee", "#d8323f", "#3f6a9a", "#2a7458", "#e8a04a", "#f2b8c6", "#7a5ab8", "#8a6a4a", "#3a3a4a", "#5bb5c9", "#f0d36a", "#9fd36a"];
+const C_SCARF = ["#d8323f", "#2a7458", "#ffd45a", "#5b8def", "#ffffff", "#e86a8a", "#7a5ab8", "#f08a3c", "#5bc8c0", "#9a3a5a"];
 const C_ACC = ["#d8323f", "#2a7458", "#ffd45a", "#fdf6ee", "#e86a8a", "#5b8def"];
 const C_PANTS = ["#3a3a5a", "#4a3a2a", "#2a3a4a", "#5a4a6a"];
 const LINE = "#2b2140";
@@ -771,15 +772,17 @@ function chibiLook(seed: number) {
     outfit: Math.floor(r() * 6),
     coat: pick(C_COAT),
     trim: pick(C_COAT),
+    scarf: pick(C_SCARF),
     pants: pick(C_PANTS),
     glasses: r() < 0.12,
   };
 }
 
-/** frame: 0 서 있기, 1·2 걷기. 옷은 사람마다 다르고, 목도리는 자기 섬의 색. */
-function drawChibi(seed: number, scarf: string, frame: 0 | 1 | 2) {
+/** frame: 0 서 있기, 1·2 걷기. 옷과 목도리는 사람마다 다르다. */
+function drawChibi(seed: number, frame: 0 | 1 | 2) {
   const L = chibiLook(seed);
   const coat = L.coat;
+  const scarf = L.scarf === coat ? shade(coat, -60) : L.scarf;
   const trim = L.trim === coat ? "#fdf6ee" : L.trim;
   return art.outline(
     art.mk(20, 25, (R: RectFn) => {
@@ -955,7 +958,7 @@ function drawChibi(seed: number, scarf: string, frame: 0 | 1 | 2) {
         R("#ffffff", 4, top + 3 + armL, 2, 1);
         R("#ffffff", 14, top + 3 + armR, 2, 1);
       }
-      // 목도리 (섬 색)
+      // 목도리
       R(scarf, 5, top, 10, 2);
       R(shade(scarf, -40), 5, top + 1, 10, 1);
       R(scarf, 12, top + 2, 2, 3);
@@ -973,9 +976,8 @@ function drawChibi(seed: number, scarf: string, frame: 0 | 1 | 2) {
 
 /** 광장 그림. 소품·노엘은 팀원 버전과 같은 그림이고, 주민은 우리가 새로 그린 2등신 캐릭터다. 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
 export const TEAM = {
-  /** 주민: 생김새와 옷은 번호마다 다르고, 목도리는 자기 섬의 색. frame 0 서 있기, 1·2 걷기 */
-  avatar: (seed: number, islandColor: string, frame: 0 | 1 | 2) =>
-    fromCanvas(`chibi-${seed}-${islandColor}-${frame}`, () => drawChibi(seed, islandColor, frame)),
+  /** 주민: 생김새·옷·목도리는 번호마다 다르다. frame 0 서 있기, 1·2 걷기 */
+  avatar: (seed: number, frame: 0 | 1 | 2) => fromCanvas(`chibi-${seed}-${frame}`, () => drawChibi(seed, frame)),
   keeper: (frame: 0 | 1 | 2) => fromCanvas(`keeper-${frame}`, () => art.keeper(frame)),
   seal: (frame: 0 | 1 | 2) => fromCanvas(`seal-${frame}`, () => art.seal(frame)),
   flame: (frame: number) =>

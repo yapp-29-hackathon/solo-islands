@@ -1124,3 +1124,27 @@ input {
 .chat-input.chat-near {
   border-color: #e8799e;
 }
+
+/* 아직 아무도 없는 섬: 흐릿한 이름표 */
+.island-label.ghost {
+  opacity: 0.72;
+}
+.island-label.ghost .nm {
+  background: rgba(255, 244, 220, 0.8);
+}
+.island-label .num.empty {
+  font-family: var(--pixel);
+  font-size: 11px;
+  color: var(--ivory);
+  padding: 4px 7px;
+}
+
+/* 이름표 앞 섬 색 점 */
+.tag-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border: 1px solid var(--ink);
+  vertical-align: 1px;
+}
