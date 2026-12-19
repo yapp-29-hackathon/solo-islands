@@ -57,7 +57,7 @@ function spawnFor(key: string) {
 type Solid = { x: number; y: number; rx: number; ry: number };
 const depthIn = (o: Solid, x: number, y: number) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2;
 
-type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number; jumpAt?: number; in?: boolean };
+type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number; jumpAt?: number; in?: boolean; roll?: number };
 /** F로 할 수 있는 일. x·y는 기준 바닥 좌표 */
 type Act = { x: number; y: number; label: string; run: () => void };
 /** 이만큼(화면 픽셀) 안에 있는 가장 가까운 것 하나에 F가 닿는다 */
@@ -100,6 +100,14 @@ const ROLL_MIN = 0.15;
 const SNOWMAN_MAX = 12;
 type Snowman = { id: number; room: string; x: number; y: number; size: number; nickname: string; at: number };
 type SnowmanFx = Extract<FxPayload, { kind: "snowman" }>;
+type BurstFx = Extract<FxPayload, { kind: "burst" }>;
+/** 굴리던 눈덩이가 사람에 부딪혀 터진 자리 */
+type Burst = { id: number; x: number; y: number; size: number; at: number };
+const BURST_MS = 650;
+/** 굴리는 눈덩이 지름 (칸 수) */
+const rollCells = (size: number) => 4 + 10 * size;
+/** 처음 광장에 들어왔을 때 조작법 카드를 한 번만 보여 준다 */
+const GUIDE_KEY = "solo.guide.v1";
 function pushSnowman(list: Snowman[], m: SnowmanFx): Snowman[] {
   const t = performance.now();
   const next = [...list, { id: t + Math.random(), room: m.room, x: m.x, y: m.y, size: m.size, nickname: m.nickname, at: t }];
@@ -195,6 +203,23 @@ export default function IslandScene({
   // 눈사람: 굴리는 동안 걸은 거리, 세워 둔 눈사람들(이 화면에만 있고 새로고침하면 사라진다)
   const rolling = useRef<{ dist: number } | null>(null);
   const snowmen = useRef<Snowman[]>([]);
+  const bursts = useRef<Burst[]>([]);
+  // 조작법 카드: 처음 한 번 뜨고, 위 ❓ 버튼으로 다시 연다
+  const [guide, setGuide] = useState(() => {
+    try {
+      return !localStorage.getItem(GUIDE_KEY);
+    } catch {
+      return false;
+    }
+  });
+  const guideRef = useRef(guide);
+  guideRef.current = guide;
+  const closeGuide = () => {
+    setGuide(false);
+    try {
+      localStorage.setItem(GUIDE_KEY, "1");
+    } catch {}
+  };
   const actRef = useRef<{
     chargeStart: () => void;
     throwSnow: () => void;
@@ -202,6 +227,8 @@ export default function IslandScene({
     toggleNear: () => void;
     rollStart: () => void;
     rollEnd: () => void;
+    rollHit: () => void;
+    closeGuide: () => void;
     jump: () => void;
     exit: () => void;
   }>({
@@ -211,6 +238,8 @@ export default function IslandScene({
     toggleNear: () => {},
     rollStart: () => {},
     rollEnd: () => {},
+    rollHit: () => {},
+    closeGuide: () => {},
     jump: () => {},
     exit: () => {},
   });
@@ -291,6 +320,7 @@ export default function IslandScene({
       if (r) Object.assign(r, { tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: t });
       else remotes.current.set(m.key, (r = { x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: t }));
       if (m.jump) r.jumpAt = t;
+      r.roll = typeof m.roll === "number" && Number.isFinite(m.roll) ? Math.min(1, Math.max(0, m.roll)) : undefined;
       // 문을 드나들면 화면을 가로질러 미끄러지지 않게 바로 옮긴다
       if (!!r.in !== !!m.in) Object.assign(r, { x: m.x, y: m.y, in: !!m.in });
     };
@@ -311,13 +341,29 @@ export default function IslandScene({
   const launchRef = useRef(launch);
   launchRef.current = launch;
 
+  /** 굴리던 눈덩이가 부딪혀 터진다. 맞은 사람은 눈 범벅이 된다. */
+  function pop(m: BurstFx) {
+    const t = performance.now();
+    bursts.current.push({ id: t + Math.random(), x: m.x, y: m.y, size: m.size, at: t });
+    const r = remotes.current.get(m.key);
+    if (r) r.roll = undefined;
+    if (!m.hit) return;
+    splats.current.set(m.hit, t);
+    if (npc && m.hit === `npc-${room}`) bubbles.current.set(npc.name, { body: "으악, 눈덩이다! ❄️", at: t });
+  }
+  const popRef = useRef(pop);
+  popRef.current = pop;
+
   // 다른 사람의 감정 표현·눈덩이 수신
   useEffect(() => {
     fxBus.current = (m) => {
       if (m.room !== room || m.key === sessionKey) return;
       if (m.kind === "emote") emotes.current.set(m.key, { e: m.emote, at: performance.now() });
       else if (m.kind === "snowman") snowmen.current = pushSnowman(snowmen.current, m);
-      else if (!!remotes.current.get(m.key)?.in === insideRef.current) launchRef.current(m);
+      // 눈덩이는 오두막 안과 밖 사이로는 오가지 않는다
+      else if (!!remotes.current.get(m.key)?.in !== insideRef.current) return;
+      else if (m.kind === "snow") launchRef.current(m);
+      else popRef.current(m);
     };
     return () => {
       fxBus.current = null;
@@ -345,6 +391,14 @@ export default function IslandScene({
     const down = (e: KeyboardEvent) => {
       // 방명록 트리가 열려 있으면 그 창이 키를 받는다 (Esc로 닫기도 그 창이 처리)
       if (boardRef.current) return;
+      // 조작법 카드는 아무 키나 누르면 닫힌다. Enter·Space·Esc는 닫기만 한다.
+      if (guideRef.current) {
+        actRef.current.closeGuide();
+        if (e.key === "Enter" || e.code === "Space" || e.key === "Escape") {
+          e.preventDefault();
+          return;
+        }
+      }
       const typing = document.activeElement === inputRef.current;
       const k = MOVE_KEYS[e.code];
       if (!typing && e.key === "Enter") {
@@ -482,6 +536,8 @@ export default function IslandScene({
         s.x = c.x;
         s.y = c.y;
         if (vx) s.dir = vx > 0 ? 1 : -1;
+        // 굴리던 눈덩이가 사람에 닿으면 터진다
+        if (rolling.current) actRef.current.rollHit();
       }
       s.moving = moving;
 
@@ -497,6 +553,7 @@ export default function IslandScene({
           islandId: me.islandId,
           ...(pending.current?.jump && { jump: true }),
           ...(insideRef.current && { in: true }),
+          ...(rolling.current && { roll: Math.min(1, rolling.current.dist / ROLL_FULL_PX) }),
         });
         pending.current = null;
         lastSent = now;
@@ -571,7 +628,7 @@ export default function IslandScene({
   };
   const mySeed = look ?? hash(sessionKey) % 9973;
 
-  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; npc?: boolean; jumpAt?: number };
+  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; npc?: boolean; jumpAt?: number; roll?: number };
   const actors: Actor[] = [
     ...(npc && !inside
       ? [{ key: `npc-${room}`, ...npcPos, dir: -1 as const, moving: false, nickname: npc.name, color: "#c8402f", seed: 0, npc: true }]
@@ -590,6 +647,7 @@ export default function IslandScene({
         color: isl ? islandColor(isl) : "#94a3b8",
         seed: u.look ?? hash(u.key) % 9973,
         jumpAt: r?.jumpAt,
+        roll: r?.roll,
       };
     }),
   ];
@@ -606,6 +664,7 @@ export default function IslandScene({
       seed: mySeed,
       mine: true,
       jumpAt: jumpAt.current,
+      roll: rolling.current ? Math.min(1, rolling.current.dist / ROLL_FULL_PX) : undefined,
     });
   }
   actors.sort((a, b) => a.y - b.y);
@@ -692,13 +751,16 @@ export default function IslandScene({
     },
     // 눈사람은 바깥에서만 만든다
     rollStart: () => {
-      if (me && !rolling.current && !insideRef.current) rolling.current = { dist: 0 };
+      if (!me || rolling.current || insideRef.current) return;
+      rolling.current = { dist: 0 };
+      pending.current = {};
     },
     // 굴리던 눈덩이를 그 자리에 세운다. 너무 작으면 눈사람이 되지 않는다.
     rollEnd: () => {
       const r = rolling.current;
       rolling.current = null;
       if (!me || !r) return;
+      pending.current = {};
       const size = Math.min(1, r.dist / ROLL_FULL_PX);
       if (size < ROLL_MIN) {
         bubbles.current.set(me.nickname, { body: "눈이 모자라요… E를 누른 채 더 걸어 봐요 ⛄", at: performance.now() });
@@ -709,6 +771,25 @@ export default function IslandScene({
       snowmen.current = pushSnowman(snowmen.current, m);
       sendFx(m);
     },
+    // 굴리던 눈덩이가 사람이나 섬지기에 닿으면 그 자리에서 터지고, 맞은 사람은 눈 범벅이 된다
+    rollHit: () => {
+      const r = rolling.current;
+      if (!me || !r) return;
+      const size = Math.min(1, r.dist / ROLL_FULL_PX);
+      if (size < ROLL_MIN) return;
+      const p = ballAt();
+      const H = dims.h * view.k;
+      const reach = (rollCells(size) / 2 + 7) * tPx;
+      const hit = actors.find((a) => !a.mine && Math.abs((a.x - p.x) * dims.w) < reach && Math.abs((a.y - p.y) * H) < 18);
+      if (!hit) return;
+      rolling.current = null;
+      pending.current = {};
+      const m: BurstFx = { kind: "burst", key: sessionKey, room, x: p.x, y: p.y, size, hit: hit.key };
+      pop(m);
+      sendFx(m);
+      bubbles.current.set(me.nickname, { body: "앗, 눈덩이가 부서졌어요! 💥", at: performance.now() });
+    },
+    closeGuide,
     exit: () => insideRef.current && leaveLodge(),
     jump: () => {
       if (!me || performance.now() - jumpAt.current < JUMP_MS) return;
@@ -1054,25 +1135,38 @@ export default function IslandScene({
           );
         })}
 
-      {/* 굴리는 중인 눈덩이 */}
-      {rolling.current &&
-        me &&
-        (() => {
-          const p = ballAt();
-          const size = Math.min(1, rolling.current.dist / ROLL_FULL_PX);
-          return (
-            <div
-              className="rollball"
-              aria-hidden
-              style={{
-                left: `${p.x * 100}%`,
-                top: `${sy(p.y) * 100}%`,
-                width: `calc(var(--t) * ${(4 + 10 * size).toFixed(1)})`,
-                zIndex: Math.round(p.y * 1000) + 2,
-              }}
-            />
-          );
-        })()}
+      {/* 굴리는 중인 눈덩이: 굴리는 사람의 발 앞에 있고, 다른 사람에게도 보인다 */}
+      {actors.map((a) => {
+        if (a.roll === undefined) return null;
+        const p = a.mine ? ballAt() : clampToFloor(a.x + (a.dir * 24) / dims.w, a.y + 0.002);
+        return (
+          <div
+            key={`roll-${a.key}`}
+            className="rollball"
+            aria-hidden
+            style={{
+              left: `${p.x * 100}%`,
+              top: `${sy(p.y) * 100}%`,
+              width: `calc(var(--t) * ${rollCells(a.roll).toFixed(1)})`,
+              zIndex: Math.round(p.y * 1000) + 2,
+            }}
+          />
+        );
+      })}
+
+      {/* 부딪혀 터진 눈덩이 */}
+      {(bursts.current = bursts.current.filter((b) => now - b.at < BURST_MS)).map((b) => {
+        const k = 1.4 + b.size * 2;
+        return (
+          <div key={b.id} className="burst" aria-hidden style={{ left: `${b.x * 100}%`, top: `${sy(b.y) * 100}%`, zIndex: 1500 }}>
+            <div className="snow-bits">
+              {[...BITS, ...BITS.map(([dx, dy]): [number, number] => [dx * 0.6, dy * 0.4 + 8])].map(([dx, dy], i) => (
+                <i key={i} style={{ ["--dx" as string]: `${(dx * k).toFixed(0)}px`, ["--dy" as string]: `${(dy * k).toFixed(0)}px` }} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
 
       {/* 위 막대 */}
       <div data-ui className="scene-top">
@@ -1108,6 +1202,19 @@ export default function IslandScene({
               }}
             >
               🧥 캐릭터
+            </button>
+          )}
+          {me && (
+            <button
+              className="hud-btn"
+              aria-label="조작법 보기"
+              title="조작법 보기"
+              onClick={() => {
+                setPicking(false);
+                setGuide(true);
+              }}
+            >
+              ❓
             </button>
           )}
           {other && (
@@ -1153,12 +1260,34 @@ export default function IslandScene({
 
       {boardOpen && <Guestbook key={room} islandId={room} me={me} onClose={() => setBoardOpen(false)} />}
 
+      {guide && me && !boardOpen && !picking && (
+        <div data-ui className="look-picker guide-card" role="dialog" aria-label="조작법">
+          <div className="look-title">🎮 광장에서 할 수 있는 것</div>
+          <ul className="guide-list">
+            <li><span><kbd>WASD</kbd><kbd>방향키</kbd></span>걷기</li>
+            <li><span><kbd>Enter</kbd></span>말하기 (머리 위 말풍선)</li>
+            <li><span><kbd>F</kbd></span>가까운 것과 놀기: 섬지기에게 말 걸기, 불 쬐기, 오두막, 방명록 트리</li>
+            <li><span><kbd>Space</kbd></span>점프</li>
+            <li><span><kbd>Q</kbd></span>꾹 눌렀다 떼면 눈덩이 던지기 (오래 누를수록 멀리)</li>
+            <li><span><kbd>E</kbd></span>누른 채 걸으면 눈덩이가 커지고, 떼면 눈사람. 사람에 부딪히면 퍽!</li>
+            <li><span><kbd>C</kbd></span>가까이 있는 사람끼리만 대화</li>
+            <li><span><kbd>1</kbd>~<kbd>4</kbd></span>감정 표현 ❤️ 😭 😂 🎄</li>
+          </ul>
+          <p className="look-note">휴대폰은 화면을 눌러 걷고, 아래 버튼으로 같은 걸 할 수 있어요. 위 ❓ 버튼으로 다시 볼 수 있어요.</p>
+          <div className="look-actions">
+            <button className="hud-btn ml-auto" onClick={closeGuide}>
+              알겠어요!
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 대화 기록 + 입력 */}
       <div data-ui className="scene-bottom">
         <div className="chatlog">
           {log.length === 0 ? (
             <div className="text-white/50">
-              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. F 상호작용 · Space 점프 · Q 눈덩이(오래 누를수록 멀리) · E를 누른 채 걸으면 눈사람 · 1~4 감정 표현. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
+              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. F 상호작용 · Space 점프 · Q 눈덩이(오래 누를수록 멀리) · E를 누른 채 걸으면 눈사람(사람에 부딪히면 퍽!) · 1~4 감정 표현. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
             </div>
           ) : (
             log.map((m) => (
