@@ -346,11 +346,11 @@ export default function App() {
 
       {/* 상단 정보 */}
       <header className="pointer-events-none absolute left-0 right-0 top-0 z-10 flex items-start justify-between gap-3 p-4 sm:p-6">
-        <div className="pointer-events-auto">
-          <h1 className="title text-xl sm:text-3xl">
+        <div className="pointer-events-auto shrink-0">
+          <h1 className="title whitespace-nowrap text-lg sm:text-3xl">
             🎄 크리스마스 <span className="text-sky-200">솔로 제도</span>
           </h1>
-          <p className="mt-1 text-xs text-sky-100/80 sm:text-sm">
+          <p className="mt-1 whitespace-nowrap text-xs text-sky-100/80 sm:text-sm">
             주민 {population}명 · 지금 {onlineTotal}명 접속 중
           </p>
           {me && (

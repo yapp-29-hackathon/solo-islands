@@ -164,6 +164,7 @@ input {
   font-size: 0.75rem;
   font-weight: 700;
   box-shadow: 3px 3px 0 var(--ink);
+  white-space: nowrap;
 }
 .lv-badge .lv {
   color: var(--red);
@@ -479,8 +480,10 @@ input {
   transform: translate(-50%, -100%);
 }
 .sprite {
-  width: 48px;
-  height: 56px;
+  /* 작은 화면에서는 소품 크기에 맞춰 캐릭터도 줄인다 */
+  width: clamp(30px, calc(var(--u) * 3.4), 48px);
+  aspect-ratio: 6 / 7;
+  height: auto;
   image-rendering: pixelated;
   filter: drop-shadow(0 3px 0 rgba(11, 18, 48, 0.35));
 }

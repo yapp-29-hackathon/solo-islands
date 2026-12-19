@@ -265,9 +265,12 @@ function rng(seed: number) {
   };
 }
 
-/** 격자 크기. 광장 전체(가로×세로)를 이 격자로 늘려 그린다. */
-export const GROUND_W = 240;
-export const GROUND_H = 135;
+/** 광장 전체를 덮는 격자 크기. 화면 비율에 맞춰 잡아 픽셀이 정사각형에 가깝게 보이게 한다. */
+export function groundGrid(aspect: number) {
+  if (aspect >= 1) return { w: 240, h: 135 };
+  const w = 132;
+  return { w, h: Math.min(320, Math.round(w / Math.max(aspect, 0.4))) };
+}
 
 /**
  * 광장 바닥 그림: 얼음 조각이 떠 있는 바다, 절벽이 있는 눈 덮인 섬, 발자국 길, 선착장.
@@ -277,9 +280,10 @@ export function groundRects(
   seed: number,
   accent: string,
   floor: { cx: number; cy: number; rx: number; ry: number },
+  grid: { w: number; h: number },
 ) {
-  const W = GROUND_W;
-  const H = GROUND_H;
+  const W = grid.w;
+  const H = grid.h;
   const p = new Pixels();
   const rand = rng(seed);
   const cx = floor.cx * W;

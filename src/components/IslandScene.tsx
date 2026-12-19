@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { CHRISTMAS_ID, ISLAND_BY_ID, islandColor } from "@/lib/islands";
 import type { ChatMessage, MovePayload, PresenceUser } from "@/lib/world";
-import { GROUND_H, GROUND_W, SPRITES, groundRects, type Sprite } from "./pixelArt";
+import { SPRITES, groundGrid, groundRects, type Sprite } from "./pixelArt";
 
 /* ---------------- 픽셀 캐릭터 ---------------- */
 
@@ -78,6 +78,14 @@ const NOEL_SPRITE = spriteUrl([...NOEL_TOP, ...LEGS[0]], "#c8402f", "#2a8a5a");
 const FLOOR = { cx: 0.5, cy: 0.6, rx: 0.45, ry: 0.245 };
 /** 소품·노엘 자리는 처음 잡은 바닥(cy 0.64, ry 0.27) 기준이라 지금 바닥에 맞게 옮긴다 */
 const fy = (y: number) => FLOOR.cy + (y - 0.64) * (FLOOR.ry / 0.27);
+/**
+ * 위치(x·y)는 모든 기기가 같은 기준 바닥(FLOOR) 좌표로 주고받는다.
+ * 세로로 긴 화면에서는 섬이 길쭉해지지 않도록 화면에 그릴 때만 세로를 줄인다.
+ */
+function viewFor(w: number, h: number) {
+  const ry = Math.min(FLOOR.ry, FLOOR.rx * (w / h) * 0.56);
+  return { cy: ry < FLOOR.ry ? 0.52 : FLOOR.cy, ry, k: ry / FLOOR.ry, aspect: w / h };
+}
 function clampToFloor(x: number, y: number) {
   const dx = (x - FLOOR.cx) / FLOOR.rx;
   const dy = (y - FLOOR.cy) / FLOOR.ry;
@@ -135,6 +143,21 @@ export default function IslandScene({
   const island = ISLAND_BY_ID[room];
   const isHub = room === CHRISTMAS_ID;
   const sceneRef = useRef<HTMLDivElement>(null);
+  const [dims, setDims] = useState({ w: 1600, h: 900 });
+  useEffect(() => {
+    const update = () => {
+      const el = sceneRef.current;
+      if (el) setDims({ w: el.clientWidth || 1, h: el.clientHeight || 1 });
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  const view = useMemo(() => viewFor(dims.w, dims.h), [dims]);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  /** 기준 바닥 좌표의 y를 화면 비율로 */
+  const sy = (y: number) => view.cy + (y - FLOOR.cy) * view.k;
   const inputRef = useRef<HTMLInputElement>(null);
   const [, tick] = useReducer((x: number) => (x + 1) % 1_000_000, 0);
   const [text, setText] = useState("");
@@ -244,7 +267,8 @@ export default function IslandScene({
       last = now;
       const el = sceneRef.current;
       const W = el?.clientWidth || 1;
-      const H = el?.clientHeight || 1;
+      // 세로는 화면에 그려지는 만큼만 움직이도록 맞춘다
+      const H = (el?.clientHeight || 1) * viewRef.current.k;
       const s = meState.current;
 
       let vx = 0;
@@ -312,7 +336,7 @@ export default function IslandScene({
     if ((e.target as HTMLElement).closest("[data-ui]")) return;
     const rect = sceneRef.current!.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
-    const y = (e.clientY - rect.top) / rect.height;
+    const y = FLOOR.cy + ((e.clientY - rect.top) / rect.height - view.cy) / view.k;
     target.current = clampToFloor(x, y);
     inputRef.current?.blur();
   };
@@ -408,7 +432,11 @@ export default function IslandScene({
         { s: fire, x: 0.3, y: 0.76, w: 4.6, glow: "fire" },
       ];
   // 섬마다 모양이 조금씩 다른 바닥 그림
-  const ground = useMemo(() => groundRects(hash(room) + 7, islandColor(island), FLOOR), [room, island]);
+  const grid = useMemo(() => groundGrid(view.aspect), [view.aspect]);
+  const ground = useMemo(
+    () => groundRects(hash(room) + 7, islandColor(island), { ...FLOOR, cy: view.cy, ry: view.ry }, grid),
+    [room, island, view.cy, view.ry, grid],
+  );
 
   const log = messages.slice(-6);
   const other = isHub ? me?.islandId : CHRISTMAS_ID;
@@ -419,7 +447,7 @@ export default function IslandScene({
       <div className="scene-sea" />
       <svg
         className="scene-ground"
-        viewBox={`0 0 ${GROUND_W} ${GROUND_H}`}
+        viewBox={`0 0 ${grid.w} ${grid.h}`}
         preserveAspectRatio="none"
         shapeRendering="crispEdges"
         aria-hidden
@@ -428,7 +456,7 @@ export default function IslandScene({
 
       {/* 섬 팻말 */}
       {!isHub && (
-        <div className="scene-sign" style={{ left: "66%", top: `${fy(0.53) * 100}%`, zIndex: Math.round(fy(0.53) * 1000) }}>
+        <div className="scene-sign" style={{ left: "66%", top: `${sy(fy(0.53)) * 100}%`, zIndex: Math.round(fy(0.53) * 1000) }}>
           <span>{island.emoji}</span>
           {island.name}
         </div>
@@ -440,7 +468,7 @@ export default function IslandScene({
           className={`scene-prop ${p.glow ? `glow-${p.glow}` : ""}`}
           style={{
             left: `${p.x * 100}%`,
-            top: `${fy(p.y) * 100}%`,
+            top: `${sy(fy(p.y)) * 100}%`,
             width: `calc(var(--u) * ${p.w})`,
             zIndex: Math.round(fy(p.y) * 1000),
           }}
@@ -455,7 +483,7 @@ export default function IslandScene({
           <div
             key={a.key}
             className={`actor ${a.mine ? "mine" : ""}`}
-            style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, zIndex: Math.round(a.y * 1000) + 1 }}
+            style={{ left: `${a.x * 100}%`, top: `${sy(a.y) * 100}%`, zIndex: Math.round(a.y * 1000) + 1 }}
             onPointerDown={
               a.noel
                 ? (e) => {

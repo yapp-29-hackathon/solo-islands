@@ -218,6 +218,12 @@ function makeGift(scale: number, red: boolean) {
   return g;
 }
 
+/** 세로로 긴 화면(휴대폰)에서는 지구본이 화면 폭을 넘지 않도록 더 멀리서 본다 */
+function portraitZoom() {
+  const aspect = window.innerWidth / window.innerHeight;
+  return aspect >= 1 ? 1 : Math.min(2.2, 1 / aspect ** 0.9);
+}
+
 /** 산타 썰매. 앞(+X)에 순록 두 마리, 뒷자리 승객 옷은 가는 섬의 색. 위는 +Z. */
 function makeSleigh(passengerMat: THREE.Material) {
   const g = new THREE.Group();
@@ -372,7 +378,7 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
 
   // 처음 시점: 북극을 비스듬히 내려다보기
   useEffect(() => {
-    globeRef.current?.pointOfView({ lat: 76, lng: -110, altitude: 1.35 }, 0);
+    globeRef.current?.pointOfView({ lat: 76, lng: -110, altitude: 1.35 * portraitZoom() }, 0);
   }, []);
 
   useEffect(() => {
@@ -391,8 +397,8 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     if (!g || !focusId) return;
     const i = ISLANDS.find((x) => x.id === focusId);
     if (!i) return;
-    if (i.id === CHRISTMAS_ID) g.pointOfView({ lat: 66, lng: g.pointOfView().lng, altitude: 1.2 }, 1200);
-    else g.pointOfView({ lat: i.lat - 14, lng: i.lng, altitude: 0.95 }, 1200);
+    if (i.id === CHRISTMAS_ID) g.pointOfView({ lat: 66, lng: g.pointOfView().lng, altitude: 1.2 * portraitZoom() }, 1200);
+    else g.pointOfView({ lat: i.lat - 14, lng: i.lng, altitude: 0.95 * portraitZoom() }, 1200);
   }, [focusId]);
 
   // 산타 썰매가 지구본 위를 날아 섬까지 데려다준다
@@ -402,8 +408,8 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     const to = ISLANDS.find((x) => x.id === flight.to);
     if (!to) return;
     const arrive = () => {
-      if (to.id === CHRISTMAS_ID) g.pointOfView({ lat: 66, lng: g.pointOfView().lng, altitude: 1.2 }, 0);
-      else g.pointOfView({ lat: to.lat - 14, lng: to.lng, altitude: 0.95 }, 0);
+      if (to.id === CHRISTMAS_ID) g.pointOfView({ lat: 66, lng: g.pointOfView().lng, altitude: 1.2 * portraitZoom() }, 0);
+      else g.pointOfView({ lat: to.lat - 14, lng: to.lng, altitude: 0.95 * portraitZoom() }, 0);
     };
     // '동작 줄이기'를 켠 사용자(짧은 시간으로 넘어옴)에게는 썰매·따라가는 카메라 없이 도착 시점만 맞춘다
     if (flight.ms < 1000) {
@@ -459,7 +465,7 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
         .addScaledVector(fwd, -Math.sin(CHASE_DEG) * 0.5)
         .normalize();
       const geo = g.toGeoCoords(dir.multiplyScalar(GLOBE_R));
-      return { lat: geo.lat, lng: geo.lng, altitude: 1.05 };
+      return { lat: geo.lat, lng: geo.lng, altitude: 1.05 * portraitZoom() };
     };
     const FOLLOW_FROM = 0.22;
     g.pointOfView(chase(ease(FOLLOW_FROM)), flight.ms * FOLLOW_FROM);
