@@ -892,12 +892,14 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     const a = from && from.id !== to.id ? unit(from.lat, from.lng) : unit(to.lat - 30, to.lng - 35);
     const angle = a.angleTo(b);
     const axis = new THREE.Vector3().crossVectors(a, b).normalize();
-    // 대원(가장 짧은 길)을 따라가며, 가운데에서 가장 높이 뜬다
+    // 대원(가장 짧은 길)을 따라간다. 앞쪽 40% 즈음 가장 높이 떴다가 길게 미끄러져 내려와
+    // 끝에서는 수평으로 내려앉는다(sin²이라 끝 기울기가 0). 가까운 섬일수록 낮게 난다.
+    const peak = Math.min(0.2, 0.06 + 0.3 * angle);
     const at = (t: number) =>
       a
         .clone()
         .applyAxisAngle(axis, angle * t)
-        .multiplyScalar(GLOBE_R * (1.07 + 0.2 * Math.sin(Math.PI * t)));
+        .multiplyScalar(GLOBE_R * (1.07 + peak * Math.sin(Math.PI * Math.max(0, t) ** 0.7) ** 2));
 
     const passengerMat = lambert(islandColor(to));
     const sleigh = makeSleigh(passengerMat);
@@ -917,7 +919,9 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     const frame = (t: number) => {
       const p = at(t);
       const up = p.clone().normalize();
-      const fwd = (t < 0.98 ? at(t + 0.02).sub(p) : p.clone().sub(at(t - 0.02))).normalize();
+      const step = t < 0.98 ? at(t + 0.02).sub(p) : p.clone().sub(at(t - 0.02));
+      // 오르내리는 기울기는 30%만 따라가서, 내려올 때 썰매 머리가 땅으로 꽂히지 않게 한다
+      const fwd = step.addScaledVector(up, -0.7 * step.dot(up)).normalize();
       const left = new THREE.Vector3().crossVectors(up, fwd).normalize();
       return { p, up, fwd, left };
     };
