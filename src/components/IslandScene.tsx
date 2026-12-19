@@ -306,7 +306,7 @@ export default function IslandScene({
       const moving = vx !== 0 || vy !== 0;
       if (moving && sitting.current) {
         sitting.current = false;
-        if (me) bubbles.current.delete(me.nickname);
+        if (me && bubbles.current.get(me.nickname)?.body.startsWith("🔥 불멍")) bubbles.current.delete(me.nickname);
       }
       if (moving) {
         const len = Math.hypot(vx, vy);
@@ -375,7 +375,7 @@ export default function IslandScene({
     if ((e.target as HTMLElement).closest("[data-ui]")) return;
     inputRef.current?.blur();
     // 클릭으로는 움직이지 않는다. 키보드가 없는 터치 화면만 눌러서 걷는다.
-    if (!matchMedia("(pointer: coarse)").matches) return;
+    if (e.pointerType !== "touch") return;
     const rect = sceneRef.current!.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const y = FLOOR.cy + ((e.clientY - rect.top) / rect.height - view.cy) / view.k;
