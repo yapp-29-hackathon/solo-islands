@@ -594,7 +594,7 @@ input {
   }
 }
 .sprite.walk {
-  animation: bob 0.36s steps(2) infinite;
+  animation: bob 0.72s steps(2) infinite;
 }
 @keyframes bob {
   50% {
@@ -609,6 +609,24 @@ input {
   font-size: 11px;
   white-space: nowrap;
   color: var(--ivory);
+}
+.interact-tip {
+  margin-top: 3px;
+  border: 2px solid var(--ink);
+  background: var(--ivory);
+  color: var(--ink);
+  padding: 0 0.4rem 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(11, 18, 48, 0.4);
+  animation: pop 0.15s steps(3);
+}
+.interact-tip b {
+  margin-right: 0.35rem;
+  background: var(--gold);
+  padding: 0 0.3rem;
 }
 .actor.mine .tag {
   background: var(--gold);
@@ -1282,5 +1300,71 @@ input {
   .fx-bar button small,
   .near-toggle small {
     display: none;
+  }
+}
+
+/* 오두막 안 */
+.scene-interior {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 60%, #2a1a2e, #0d0a18 75%);
+}
+.room {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  border: calc(var(--t) * 3) solid #2b1a10;
+  box-shadow: 0 0 0 calc(var(--t) * 2) #5a3620, 0 20px 60px rgba(0, 0, 0, 0.6);
+  /* 판자 바닥 */
+  background: repeating-linear-gradient(180deg, #9a6a3c 0 calc(var(--t) * 9), #7d5330 calc(var(--t) * 9) calc(var(--t) * 10));
+}
+.room-wall {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 35%;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  border-bottom: calc(var(--t) * 3) solid #3a2414;
+  background: repeating-linear-gradient(90deg, #6b4226 0 calc(var(--t) * 14), #5a3620 calc(var(--t) * 14) calc(var(--t) * 15));
+}
+.room-window {
+  width: 14%;
+  height: 60%;
+  border: calc(var(--t) * 2) solid #2b1a10;
+  background: linear-gradient(180deg, #0b1230, #1d3b6e 60%, #4fd1a5 100%);
+  box-shadow: inset 0 0 12px rgba(79, 209, 165, 0.6);
+}
+.room-rug {
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  top: 55%;
+  height: 28%;
+  border-radius: 50%;
+  background: var(--rug);
+  opacity: 0.55;
+  border: calc(var(--t) * 2) dashed rgba(255, 255, 255, 0.35);
+}
+.room-door {
+  position: absolute;
+  left: 44%;
+  right: 44%;
+  bottom: calc(var(--t) * -3);
+  height: calc(var(--t) * 4);
+  background: #c8402f;
+  border: calc(var(--t) * 1) solid #2b1a10;
+}
+.scene-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 3000;
+  background: #000;
+  pointer-events: none;
+  animation: scene-fade 0.45s ease-out forwards;
+}
+@keyframes scene-fade {
+  to {
+    opacity: 0;
   }
 }

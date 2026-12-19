@@ -29,6 +29,13 @@ function clampToFloor(x: number, y: number) {
   return { x: FLOOR.cx + dx * k * FLOOR.rx, y: FLOOR.cy + dy * k * FLOOR.ry };
 }
 
+/** 오두막 안: 걸을 수 있는 네모 (기준 바닥 좌표) */
+const ROOM = { x0: 0.16, x1: 0.84, y0: 0.5, y1: 0.86 };
+const clampToRoom = (x: number, y: number) => ({
+  x: Math.min(ROOM.x1, Math.max(ROOM.x0, x)),
+  y: Math.min(ROOM.y1, Math.max(ROOM.y0, y)),
+});
+
 function hash(s: string) {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -48,7 +55,26 @@ function spawnFor(key: string) {
 type Solid = { x: number; y: number; rx: number; ry: number };
 const depthIn = (o: Solid, x: number, y: number) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2;
 
-type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number };
+type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number; jumpAt?: number; in?: boolean };
+/** F로 할 수 있는 일. x·y는 기준 바닥 좌표 */
+type Act = { x: number; y: number; label: string; run: () => void };
+/** 이만큼(화면 픽셀) 안에 있는 가장 가까운 것 하나에 F가 닿는다 */
+const ACT_PX = 130;
+const JUMP_MS = 450;
+const FORTUNES = [
+  "올해 혼자인 건 내 탓이 아니라 이 눈 때문이다.",
+  "오늘 밤 당신의 짝은 따뜻한 이불입니다.",
+  "내년 크리스마스엔… 일단 올해부터 버텨 봅시다.",
+  "행운의 아이템: 편의점 케이크 한 조각.",
+  "누군가 당신을 생각하고 있어요. 아마 엄마.",
+  "혼자 보는 캐럴은 음정 신경 안 써도 돼요.",
+  "대피소 동지들이 당신 편입니다. 진짜로.",
+  "산타도 1년에 하루만 일해요. 오늘은 쉬세요.",
+  "길: 치킨. 흉: 커플 브이로그.",
+  "솔로력 +10. 크리스마스 내성이 생겼습니다.",
+];
+const GIFTS = ["🧦 털양말이 나왔다!", "🍫 초콜릿 한 상자!", "🧸 곰인형이 안아 줬다", "📮 '잘 버텼어' 쪽지", "🍗 치킨 쿠폰!", "🎧 캐럴 없는 플레이리스트"];
+const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 type Bubble = { body: string; at: number; near?: boolean };
 /** 숫자 1~4로 띄우는 감정 표현 */
 const EMOTES = ["❤️", "😭", "😂", "🎄"];
@@ -165,12 +191,16 @@ export default function IslandScene({
     toggleNear: () => void;
     rollStart: () => void;
     rollEnd: () => void;
+    jump: () => void;
+    exit: () => void;
   }>({
     throwSnow: () => {},
     emote: () => {},
     toggleNear: () => {},
     rollStart: () => {},
     rollEnd: () => {},
+    jump: () => {},
+    exit: () => {},
   });
   const remotes = useRef(new Map<string, Remote>());
   const bubbles = useRef(new Map<string, Bubble>());
@@ -178,10 +208,21 @@ export default function IslandScene({
   const enteredAt = useRef(0);
   // 크리스마스섬은 큰 트리 옆, 다른 섬은 대피소 앞마당에 서 있다
   const npcPos = isHub ? { x: 0.61, y: 0.6 } : { x: 0.45, y: 0.625 };
+  const nearestRef = useRef<Act | null>(null);
+  const jumpAt = useRef(0);
+  /** 다음 프레임에 위치를 바로 보낸다 (점프 등) */
+  const pending = useRef<{ jump?: boolean } | null>(null);
+  const sitting = useRef(false);
+  const pickingRef = useRef(false);
+  // 오두막 안에 있는지. 다른 사람에게는 이동 정보(in)로 알린다.
+  const [inside, setInside] = useState(false);
+  const insideRef = useRef(false);
+  const fit = (x: number, y: number) => (insideRef.current ? clampToRoom(x, y) : clampToFloor(x, y));
   // 캐릭터 고르기: 후보 여덟 가지를 보여 주고, 마음에 드는 게 없으면 다시 뽑는다
   const [picking, setPicking] = useState(false);
   const [cands, setCands] = useState<number[]>([]);
   const rollCands = () => setCands(Array.from({ length: 8 }, () => Math.floor(Math.random() * 100000)));
+  pickingRef.current = picking;
 
   // 방이 바뀌면 초기화
   useEffect(() => {
@@ -191,6 +232,9 @@ export default function IslandScene({
     seenIds.current.clear();
     meState.current = { ...spawnFor(sessionKey + room), dir: 1, moving: false };
     target.current = null;
+    sitting.current = false;
+    insideRef.current = false;
+    setInside(false);
     setPicking(false);
     // 섬에 들어오면 섬지기가 먼저 인사한다
     if (npc) bubbles.current.set(npc.name, { body: npc.greet, at: performance.now() + 1500 });
@@ -200,10 +244,13 @@ export default function IslandScene({
   useEffect(() => {
     moveBus.current = (m) => {
       if (m.room !== room || m.key === sessionKey) return;
-      const r = remotes.current.get(m.key);
-      if (r) Object.assign(r, { tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: performance.now() });
-      else
-        remotes.current.set(m.key, { x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: performance.now() });
+      const t = performance.now();
+      let r = remotes.current.get(m.key);
+      if (r) Object.assign(r, { tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: t });
+      else remotes.current.set(m.key, (r = { x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: t }));
+      if (m.jump) r.jumpAt = t;
+      // 문을 드나들면 화면을 가로질러 미끄러지지 않게 바로 옮긴다
+      if (!!r.in !== !!m.in) Object.assign(r, { x: m.x, y: m.y, in: !!m.in });
     };
     return () => {
       moveBus.current = null;
@@ -227,7 +274,7 @@ export default function IslandScene({
       if (m.room !== room || m.key === sessionKey) return;
       if (m.kind === "emote") emotes.current.set(m.key, { e: m.emote, at: performance.now() });
       else if (m.kind === "snowman") snowmen.current = pushSnowman(snowmen.current, m);
-      else launchRef.current(m);
+      else if (!!remotes.current.get(m.key)?.in === insideRef.current) launchRef.current(m);
     };
     return () => {
       fxBus.current = null;
@@ -265,8 +312,20 @@ export default function IslandScene({
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.code === "Space") {
+      if (e.code === "KeyF" || e.code === "Space" || e.key === "Escape") {
+        // Space가 화면을 내리거나 눌러 둔 버튼을 다시 누르지 않게
         e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        if (e.repeat) return;
+        if (e.key === "Escape") {
+          if (pickingRef.current) setPicking(false);
+          else actRef.current.exit();
+        } else if (pickingRef.current) return;
+        else if (e.code === "KeyF") nearestRef.current?.run();
+        else actRef.current.jump();
+        return;
+      }
+      if (e.code === "KeyQ") {
         if (!e.repeat) actRef.current.throwSnow();
         return;
       }
@@ -344,6 +403,10 @@ export default function IslandScene({
         }
       }
       const moving = vx !== 0 || vy !== 0;
+      if (moving && sitting.current) {
+        sitting.current = false;
+        if (me && bubbles.current.get(me.nickname)?.body.startsWith("🔥 불멍")) bubbles.current.delete(me.nickname);
+      }
       if (moving) {
         const len = Math.hypot(vx, vy);
         const nx = s.x + ((vx / len) * SPEED_PX * dt) / W;
@@ -354,11 +417,11 @@ export default function IslandScene({
             const d = depthIn(o, q.x, q.y);
             return d >= 1 || d >= depthIn(o, s.x, s.y);
           });
-        let c = clampToFloor(nx, ny);
+        let c = fit(nx, ny);
         if (!free(c)) {
           // 막히면 가로나 세로 한쪽으로만 미끄러진다
-          const sideX = clampToFloor(nx, s.y);
-          const sideY = clampToFloor(s.x, ny);
+          const sideX = fit(nx, s.y);
+          const sideY = fit(s.x, ny);
           if (vx && free(sideX)) c = sideX;
           else if (vy && free(sideY)) c = sideY;
           else {
@@ -374,7 +437,7 @@ export default function IslandScene({
       }
       s.moving = moving;
 
-      if (me && ((moving && now - lastSent > 100) || (wasMoving && !moving) || now - lastBeat > 2500)) {
+      if (me && (pending.current || (moving && now - lastSent > 100) || (wasMoving && !moving) || now - lastBeat > 2500)) {
         sendMove({
           key: sessionKey,
           room,
@@ -384,7 +447,10 @@ export default function IslandScene({
           moving,
           nickname: me.nickname,
           islandId: me.islandId,
+          ...(pending.current?.jump && { jump: true }),
+          ...(insideRef.current && { in: true }),
         });
+        pending.current = null;
         lastSent = now;
         lastBeat = now;
       }
@@ -409,16 +475,16 @@ export default function IslandScene({
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("[data-ui]")) return;
     inputRef.current?.blur();
-    // 이동은 키보드로 한다. 키보드가 없는 휴대폰만 누른 곳으로 걸어간다.
-    if (e.pointerType === "mouse") return;
+    // 클릭으로는 움직이지 않는다. 키보드가 없는 터치 화면만 눌러서 걷는다.
+    if (e.pointerType !== "touch") return;
     const rect = sceneRef.current!.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const y = FLOOR.cy + ((e.clientY - rect.top) / rect.height - view.cy) / view.k;
-    target.current = clampToFloor(x, y);
+    target.current = fit(x, y);
   };
 
   const now = performance.now();
-  const walkFrame = (1 + (Math.floor(now / 150) % 2)) as 1 | 2;
+  const walkFrame = (1 + (Math.floor(now / 210) % 2)) as 1 | 2;
   // 노엘·물범은 가끔 눈을 깜빡인다
   const idleFrame = (Math.floor(now / 180) % 22 === 0 ? 2 : Math.floor(now / 700) % 2) as 0 | 1 | 2;
   const bubbleFor = (name: string) => {
@@ -429,11 +495,12 @@ export default function IslandScene({
   };
 
   // 이 방에 있는 사람 (나 제외)
-  const others = useMemo(
-    () => presence.filter((u) => u.room === room && u.key !== sessionKey),
-    [presence, room, sessionKey],
-  );
-  const onlineCount = others.length + (me ? 1 : 0);
+  const roomOthers = presence.filter((u) => u.room === room && u.key !== sessionKey);
+  const isIn = (key: string) => !!remotes.current.get(key)?.in;
+  // 오두막 안과 밖은 서로 보이지 않는다
+  const others = roomOthers.filter((u) => isIn(u.key) === inside);
+  const onlineCount = roomOthers.length + (me ? 1 : 0);
+  const insideCount = roomOthers.filter((u) => isIn(u.key)).length + (inside ? 1 : 0);
   // 내 근처에 있는 사람들: 이 사람들끼리만 말할 수 있다
   const nearKeys = me
     ? others
@@ -447,13 +514,13 @@ export default function IslandScene({
   // 굴리는 눈덩이는 내 발 앞에 있다
   const ballAt = () => {
     const s = meState.current;
-    return clampToFloor(s.x + (s.dir * 24) / dims.w, s.y + 0.002);
+    return fit(s.x + (s.dir * 24) / dims.w, s.y + 0.002);
   };
   const mySeed = look ?? hash(sessionKey) % 9973;
 
-  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; npc?: boolean };
+  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; npc?: boolean; jumpAt?: number };
   const actors: Actor[] = [
-    ...(npc
+    ...(npc && !inside
       ? [{ key: `npc-${room}`, ...npcPos, dir: -1 as const, moving: false, nickname: npc.name, color: "#c8402f", seed: 0, npc: true }]
       : []),
     ...others.map((u) => {
@@ -469,6 +536,7 @@ export default function IslandScene({
         nickname: u.nickname,
         color: isl ? islandColor(isl) : "#94a3b8",
         seed: u.look ?? hash(u.key) % 9973,
+        jumpAt: r?.jumpAt,
       };
     }),
   ];
@@ -484,10 +552,43 @@ export default function IslandScene({
       color: islandColor(isl),
       seed: mySeed,
       mine: true,
+      jumpAt: jumpAt.current,
     });
   }
   actors.sort((a, b) => a.y - b.y);
 
+  // F로 하는 일들
+  const say = (body: string) => me && bubbles.current.set(me.nickname, { body, at: performance.now() });
+  // 섬지기를 부르거나 누르면 이름을 넣어 말을 걸 준비를 한다
+  const callNpc = () => {
+    if (!npc) return;
+    setText((t) => (npc.call.test(t) ? t : `${npc.name}, ${t}`));
+    inputRef.current?.focus();
+  };
+  const sitByFire = () => {
+    Object.assign(meState.current, { x: 0.235, y: 0.752, dir: 1 });
+    keys.current.clear();
+    target.current = null;
+    sitting.current = true;
+    pending.current = {};
+    say("🔥 불멍 중… 따뜻하다");
+  };
+  const goInside = (v: boolean, pos: { x: number; y: number }) => {
+    insideRef.current = v;
+    setInside(v);
+    Object.assign(meState.current, pos);
+    keys.current.clear();
+    target.current = null;
+    sitting.current = false;
+    rolling.current = null;
+    pending.current = {};
+  };
+  const exitPos = useRef({ x: 0.5, y: 0.6 });
+  const enterLodge = (x: number, y: number) => {
+    exitPos.current = clampToFloor(x, y + 0.05);
+    goInside(true, { x: 0.5, y: 0.82 });
+  };
+  const leaveLodge = () => goInside(false, exitPos.current);
   // 눈덩이: 보는 방향으로 날아가 그 줄에 있는 가장 가까운 사람(노엘 포함)을 맞힌다. 맞았는지는 던진 쪽이 정해 알린다.
   actRef.current = {
     throwSnow: () => {
@@ -527,8 +628,9 @@ export default function IslandScene({
     toggleNear: () => {
       if (nearKeys.length > 0) setNearMode(!nearOn);
     },
+    // 눈사람은 바깥에서만 만든다
     rollStart: () => {
-      if (me && !rolling.current) rolling.current = { dist: 0 };
+      if (me && !rolling.current && !insideRef.current) rolling.current = { dist: 0 };
     },
     // 굴리던 눈덩이를 그 자리에 세운다. 너무 작으면 눈사람이 되지 않는다.
     rollEnd: () => {
@@ -544,6 +646,12 @@ export default function IslandScene({
       const m: SnowmanFx = { kind: "snowman", key: sessionKey, room, x: p.x, y: p.y, size, nickname: me.nickname };
       snowmen.current = pushSnowman(snowmen.current, m);
       sendFx(m);
+    },
+    exit: () => insideRef.current && leaveLodge(),
+    jump: () => {
+      if (!me || performance.now() - jumpAt.current < JUMP_MS) return;
+      jumpAt.current = performance.now();
+      pending.current = { jump: true };
     },
   };
 
@@ -563,6 +671,7 @@ export default function IslandScene({
     kind?: "lodge" | "landmark";
     /** 지나갈 수 없는 밑동. w는 그림 너비 중 막는 비율, d는 그림 너비에 대한 앞뒤 깊이 */
     solid?: { w: number; d: number };
+    act?: { label: string; run: () => void };
   };
   const landmark = landmarkSprite(room);
   const pines: [number, number, number][] = isHub
@@ -574,7 +683,7 @@ export default function IslandScene({
     { s: TEAM.lamp(), x: 0.6, y: 0.66, glow: "lamp" },
     { s: TEAM.lamp(), x: 0.44, y: 0.81, glow: "lamp" },
     { s: TEAM.lamp(), x: 0.56, y: 0.81, glow: "lamp" },
-    { s: TEAM.firePit(), x: 0.28, y: 0.745, glow: "fire", solid: { w: 0.9, d: 0.5 } },
+    { s: TEAM.firePit(), x: 0.28, y: 0.745, glow: "fire", solid: { w: 0.9, d: 0.5 }, act: { label: "불 쬐기", run: sitByFire } },
     { s: TEAM.flame(Math.floor(now / 160)), x: 0.28, y: 0.745, lift: 3, dy: 5 },
     { s: TEAM.logSeat(), x: 0.235, y: 0.75 },
     { s: TEAM.logSeat(), x: 0.325, y: 0.752 },
@@ -585,25 +694,39 @@ export default function IslandScene({
     { s: TEAM.candyCane(), x: 0.465, y: 0.835 },
     { s: TEAM.candyCane(), x: 0.535, y: 0.835 },
   ];
-  const props: Prop[] = isHub
+  // 오두막 안: 새 그림 없이 있는 소품으로 꾸민다
+  const indoor: Prop[] = [
+    { s: TEAM.lamp(), x: 0.3, y: 0.52, glow: "lamp" },
+    { s: TEAM.lamp(), x: 0.7, y: 0.52, glow: "lamp" },
+    { s: TEAM.firePit(), x: 0.5, y: 0.56, k: 1.5, glow: "fire", solid: { w: 0.9, d: 0.5 }, act: { label: "코코아 마시기", run: () => say("☕ 따뜻한 코코아 한 잔. 밖은 추워도 여긴 괜찮아.") } },
+    { s: TEAM.flame(Math.floor(now / 160)), x: 0.5, y: 0.56, k: 1.5, lift: 3, dy: 7 },
+    { s: TEAM.logSeat(), x: 0.42, y: 0.64 },
+    { s: TEAM.logSeat(), x: 0.58, y: 0.64 },
+    { s: TEAM.bigTree(), x: 0.78, y: 0.6, k: 0.55, solid: { w: 0.5, d: 0.22 } },
+    { s: TEAM.gifts(), x: 0.71, y: 0.63, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
+    { s: TEAM.bench(), x: 0.26, y: 0.72, solid: { w: 0.95, d: 0.3 } },
+  ];
+  const props: Prop[] = inside
+    ? indoor
+    : isHub
     ? [
         ...common,
         { s: TEAM.bigTree(), x: 0.5, y: 0.57, k: 1.5, big: true, solid: { w: 0.5, d: 0.22 } },
-        { s: TEAM.gifts(), x: 0.45, y: 0.585 },
-        { s: TEAM.gifts(), x: 0.555, y: 0.59 },
-        { s: TEAM.lodge(), x: 0.25, y: 0.53, k: 0.72, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 } },
-        { s: TEAM.booth(), x: 0.77, y: 0.54, solid: { w: 0.92, d: 0.28 } },
+        { s: TEAM.gifts(), x: 0.45, y: 0.585, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
+        { s: TEAM.gifts(), x: 0.555, y: 0.59, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
+        { s: TEAM.lodge(), x: 0.25, y: 0.53, k: 0.72, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 }, act: { label: "오두막 들어가기", run: () => enterLodge(0.25, 0.53) } },
+        { s: TEAM.booth(), x: 0.77, y: 0.54, solid: { w: 0.92, d: 0.28 }, act: { label: "크리스마스 운세 뽑기", run: () => say(`🔮 ${pick(FORTUNES)}`) } },
         { s: TEAM.board(), x: 0.67, y: 0.5, solid: { w: 0.85, d: 0.18 } },
-        { s: TEAM.snowman(), x: 0.68, y: 0.63, solid: { w: 0.8, d: 0.5 } },
+        { s: TEAM.snowman(), x: 0.68, y: 0.63, solid: { w: 0.8, d: 0.5 }, act: { label: "눈사람 쓰다듬기", run: () => say("⛄ 같이 대피해 줘서 고마워!") } },
         { s: TEAM.mailbox(), x: 0.36, y: 0.6, solid: { w: 0.6, d: 0.4 } },
       ]
     : [
         ...common,
-        { s: TEAM.lodge(), x: 0.5, y: 0.52, k: 0.9, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 } },
+        { s: TEAM.lodge(), x: 0.5, y: 0.52, k: 0.9, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 }, act: { label: "오두막 들어가기", run: () => enterLodge(0.5, 0.52) } },
         ...(landmark ? [{ s: landmark, x: 0.76, y: 0.59, k: 1.6, kind: "landmark", solid: { w: 0.8, d: 0.3 } } satisfies Prop] : []),
-        { s: TEAM.snowman(), x: 0.63, y: 0.6, solid: { w: 0.8, d: 0.5 } },
+        { s: TEAM.snowman(), x: 0.63, y: 0.6, solid: { w: 0.8, d: 0.5 }, act: { label: "눈사람 쓰다듬기", run: () => say("⛄ 같이 대피해 줘서 고마워!") } },
         { s: TEAM.mailbox(), x: 0.38, y: 0.59, solid: { w: 0.6, d: 0.4 } },
-        { s: TEAM.gifts(), x: 0.59, y: 0.55 },
+        { s: TEAM.gifts(), x: 0.59, y: 0.55, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
       ];
   const bigScale = view.k < 1 ? 0.66 : 1;
   // 건물·나무 밑동은 지나갈 수 없다. 그림 한 칸(--t)의 실제 크기로 밑동 타원을 기준 바닥 좌표에 잡는다.
@@ -615,8 +738,24 @@ export default function IslandScene({
     const ry = (wPx * p.solid.d) / 2 / (dims.h * view.k) + 0.006;
     return [{ x: p.x, y: p.y - ry * 0.75, rx, ry }];
   });
-  if (npc) solids.push({ x: npcPos.x, y: npcPos.y - 0.008, rx: 0.022, ry: 0.016 });
+  if (npc && !inside) solids.push({ x: npcPos.x, y: npcPos.y - 0.008, rx: 0.022, ry: 0.016 });
   solidsRef.current = solids;
+
+  // 가장 가까운 할 일 하나
+  const acts: Act[] = [
+    ...props.flatMap((p) => (p.act ? [{ x: p.x, y: p.y, ...p.act }] : [])),
+    ...(npc && !inside ? [{ ...npcPos, label: `${npc.name}에게 말 걸기`, run: callNpc }] : []),
+    ...(inside ? [{ x: 0.5, y: ROOM.y1, label: "밖으로 나가기", run: leaveLodge }] : []),
+  ];
+  let nearest: Act | null = null;
+  if (me) {
+    let best = ACT_PX;
+    for (const a of acts) {
+      const d = Math.hypot((a.x - meState.current.x) * dims.w, (a.y - meState.current.y) * dims.h * view.k);
+      if (d < best) [best, nearest] = [d, a];
+    }
+  }
+  nearestRef.current = nearest;
 
   const grid = useMemo(() => groundGrid(view.aspect), [view.aspect]);
   const ground = useMemo(
@@ -639,18 +778,40 @@ export default function IslandScene({
         if (wheelOut.current > 260) onExit();
       }}
     >
-      <div className="scene-aurora" />
-      <div className="scene-sea" />
-      <svg
-        className="scene-ground"
-        viewBox={`0 0 ${grid.w} ${grid.h}`}
-        preserveAspectRatio="none"
-        shapeRendering="crispEdges"
-        aria-hidden
-        dangerouslySetInnerHTML={{ __html: ground }}
-      />
-
-      <div className="scene-snow" aria-hidden />
+      {inside ? (
+        <div className="scene-interior" aria-hidden>
+          <div
+            className="room"
+            style={{
+              top: `${sy(0.28) * 100}%`,
+              bottom: `${(1 - sy(0.9)) * 100}%`,
+              ["--rug" as string]: islandColor(island),
+            }}
+          >
+            <div className="room-wall">
+              <span className="room-window" />
+              <span className="room-window" />
+            </div>
+            <div className="room-rug" />
+            <div className="room-door" />
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="scene-aurora" />
+          <div className="scene-sea" />
+          <svg
+            className="scene-ground"
+            viewBox={`0 0 ${grid.w} ${grid.h}`}
+            preserveAspectRatio="none"
+            shapeRendering="crispEdges"
+            aria-hidden
+            dangerouslySetInnerHTML={{ __html: ground }}
+          />
+          <div className="scene-snow" aria-hidden />
+        </>
+      )}
+      <div key={String(inside)} className="scene-fade" aria-hidden />
 
       {props.map((p, i) => {
         const k = (p.k ?? 1) * (p.big ? bigScale : 1);
@@ -683,9 +844,11 @@ export default function IslandScene({
       })}
 
       {/* 눈밭을 어슬렁거리는 물범 */}
-      <div className="scene-prop seal-walk" style={{ top: `${sy(0.8) * 100}%`, width: "calc(var(--t) * 24)", zIndex: 800 }}>
-        <img alt="" src={TEAM.seal(idleFrame).src} draggable={false} />
-      </div>
+      {!inside && (
+        <div className="scene-prop seal-walk" style={{ top: `${sy(0.8) * 100}%`, width: "calc(var(--t) * 24)", zIndex: 800 }}>
+          <img alt="" src={TEAM.seal(idleFrame).src} draggable={false} />
+        </div>
+      )}
 
       {actors.map((a) => {
         const say = bubbleFor(a.nickname);
@@ -693,14 +856,18 @@ export default function IslandScene({
           <div
             key={a.key}
             className={`actor ${a.mine ? "mine" : ""}`}
-            style={{ left: `${a.x * 100}%`, top: `${sy(a.y) * 100}%`, zIndex: Math.round(a.y * 1000) + 1 }}
+            style={{
+              left: `${a.x * 100}%`,
+              top: `${sy(a.y) * 100}%`,
+              zIndex: Math.round(a.y * 1000) + 1,
+              translate: a.jumpAt && now - a.jumpAt < JUMP_MS ? `0 ${(-Math.sin((Math.PI * (now - a.jumpAt)) / JUMP_MS) * tPx * 12).toFixed(1)}px` : undefined,
+            }}
             onPointerDown={
               a.npc && npc
                 ? (e) => {
                     // 섬지기를 누르면 이름을 불러 말을 걸 준비를 한다
                     e.stopPropagation();
-                    setText((t) => (npc.call.test(t) ? t : `${npc.name}, ${t}`));
-                    inputRef.current?.focus();
+                    callNpc();
                   }
                 : undefined
             }
@@ -745,6 +912,12 @@ export default function IslandScene({
               {!a.npc && <span className="tag-dot" style={{ background: a.color }} aria-hidden />}
               {a.npc && npc ? (isHub ? npc.title : `${npc.name} · ${npc.title}`) : a.nickname}
             </div>
+            {a.mine && nearest && (
+              <button data-ui type="button" className="interact-tip" onClick={nearest.run}>
+                <b>F</b>
+                {nearest.label}
+              </button>
+            )}
           </div>
         );
       })}
@@ -768,7 +941,7 @@ export default function IslandScene({
 
       {/* 세워 둔 눈사람 */}
       {snowmen.current
-        .filter((m) => m.room === room)
+        .filter((m) => m.room === room && !inside)
         .map((m) => {
           const s = TEAM.snowman();
           const k = 0.6 + 0.8 * m.size;
@@ -814,13 +987,26 @@ export default function IslandScene({
         <div className="scene-title">
           <span className="text-3xl">{island.emoji}</span>
           <div>
-            <div className="title text-lg leading-tight sm:text-2xl">{island.name} 대피소</div>
+            <div className="title text-lg leading-tight sm:text-2xl">
+              {island.name} {inside ? "오두막" : "대피소"}
+            </div>
             <div className="whitespace-nowrap text-sm font-bold text-emerald-300 sm:text-base">
-              ● {onlineCount}명 접속 중 <span className="text-amber-200">· 누적 {population}명</span>
+              {inside ? (
+                <>🏠 안에 {insideCount}명 · 섬 전체 {onlineCount}명</>
+              ) : (
+                <>
+                  ● {onlineCount}명 접속 중 <span className="text-amber-200">· 누적 {population}명</span>
+                </>
+              )}
             </div>
           </div>
         </div>
         <div className="flex gap-2">
+          {inside && (
+            <button className="hud-btn" onClick={leaveLodge}>
+              🚪 나가기 (Esc)
+            </button>
+          )}
           {me && (
             <button
               className="hud-btn"
@@ -877,8 +1063,8 @@ export default function IslandScene({
       <div data-ui className="scene-bottom">
         {me && (
           <div className="fx-bar">
-            <button type="button" onClick={() => actRef.current.throwSnow()} title="눈덩이 던지기 (스페이스)">
-              ❄️ <small>Space</small>
+            <button type="button" onClick={() => actRef.current.throwSnow()} title="눈덩이 던지기 (Q)">
+              ❄️ <small>Q</small>
             </button>
             <button
               type="button"
@@ -898,7 +1084,7 @@ export default function IslandScene({
         <div className="chatlog">
           {log.length === 0 ? (
             <div className="text-white/50">
-              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. E를 누른 채 걸으면 눈사람을 만들 수 있어요. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
+              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. F 상호작용 · Space 점프 · Q 눈덩이 · E를 누른 채 걸으면 눈사람 · 1~4 감정 표현. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
             </div>
           ) : (
             log.map((m) => (

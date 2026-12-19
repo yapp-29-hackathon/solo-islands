@@ -47,6 +47,10 @@ export type MovePayload = {
   moving: boolean;
   nickname: string;
   islandId: string | null;
+  /** 막 점프했을 때만 true */
+  jump?: boolean;
+  /** 오두막 안에 있으면 true */
+  in?: boolean;
 };
 
 /** 광장의 짧은 몸짓: 감정 표현(머리 위 이모지), 눈덩이 던지기, 눈사람 세우기. DB에 남기지 않는다. */
