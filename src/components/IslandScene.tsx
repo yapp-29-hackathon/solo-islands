@@ -23,6 +23,13 @@ function viewFor(w: number, h: number) {
   const ry = Math.min(FLOOR.ry, FLOOR.rx * (w / h) * 0.56);
   return { cy: ry < FLOOR.ry ? 0.52 : FLOOR.cy, ry, k: ry / FLOOR.ry, aspect: w / h };
 }
+/** el부터 stop 바로 아래까지 중에 실제로 세로 스크롤되는 상자가 있는지 */
+function scrollsInside(el: HTMLElement | null, stop: HTMLElement | null) {
+  for (let n = el; n && n !== stop; n = n.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return true;
+  }
+  return false;
+}
 function clampToFloor(x: number, y: number) {
   const dx = (x - FLOOR.cx) / FLOOR.rx;
   const dy = (y - FLOOR.cy) / FLOOR.ry;
@@ -199,6 +206,7 @@ export default function IslandScene({
   const npc = NPC_BY_ROOM[room];
   const sceneRef = useRef<HTMLDivElement>(null);
   const wheelOut = useRef(0);
+  const wheelAt = useRef(0);
   const solidsRef = useRef<Solid[]>([]);
   const [dims, setDims] = useState({ w: 1600, h: 900 });
   useEffect(() => {
@@ -991,10 +999,20 @@ export default function IslandScene({
       className="scene"
       onPointerDown={onPointerDown}
       onWheel={(e) => {
-        // 스크롤로 축소하면 지도로 나간다 (확대해서 들어온 것의 반대)
-        if (e.deltaY <= 0) return void (wheelOut.current = 0);
+        // 스크롤로 축소하면 지도로 나간다 (확대해서 들어온 것의 반대).
+        // 한 번에 이어서 굴린 양만 센다: 잠깐(250ms) 멈췄다 굴리면 처음부터 다시 센다.
+        // 창·대화 목록처럼 스크롤되는 곳 위에서 굴린 것은 세지 않는다.
+        const gap = e.timeStamp - wheelAt.current;
+        wheelAt.current = e.timeStamp;
+        if (e.deltaY <= 0 || gap > 250) wheelOut.current = 0;
+        if (e.deltaY <= 0) return;
+        const el = e.target as HTMLElement;
+        if (boardOpen || picking || guide || el.closest("[data-ui], .guestbook") || scrollsInside(el, sceneRef.current)) {
+          wheelOut.current = 0;
+          return;
+        }
         wheelOut.current += e.deltaY;
-        if (wheelOut.current > 260) onExit();
+        if (wheelOut.current > 400) onExit();
       }}
     >
       {inside ? (
