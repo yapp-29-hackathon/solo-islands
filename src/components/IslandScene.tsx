@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/refs, react-hooks/purity, react-hooks/immutability, react-hooks/set-state-in-effect, @next/next/no-img-element -- 게임 루프가 ref로 매 프레임 위치를 읽고, 브라우저 전용 상태를 마운트 뒤에 채움 */
 
-import { useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
+import { memo, useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { CHRISTMAS_ID, ISLAND_BY_ID, islandColor } from "@/lib/islands";
 import { NPC_BY_ROOM, isNpcName } from "@/lib/npcs";
 import { getWorld, type ChatMessage, type FxPayload, type MovePayload, type PresenceUser } from "@/lib/world";
@@ -190,6 +190,94 @@ type Props = {
 
 const BUBBLE_MS = 7000;
 const SPEED_PX = 165;
+
+/**
+ * 소품 하나. 그림이 바뀌지 않는 소품은 광장이 1초에 30번 다시 그려질 때 건너뛴다(memo).
+ * 불꽃·섬지기처럼 프레임이 바뀌는 소품은 src가 바뀌어 그때만 다시 그린다.
+ */
+const PropView = memo(function PropView({
+  src,
+  sw,
+  sh,
+  x,
+  top,
+  k,
+  z,
+  dy,
+  glow,
+  kind,
+  label,
+  hung,
+  say,
+}: {
+  src: string;
+  sw: number;
+  sh: number;
+  x: number;
+  top: number;
+  k: number;
+  z: number;
+  dy?: number;
+  glow?: "lamp" | "fire";
+  kind?: "lodge" | "landmark" | "tree";
+  label?: string;
+  hung?: GuestbookEntry[];
+  /** 소품 머리 위에 띄우는 말풍선 */
+  say?: string;
+}) {
+  return (
+    <div
+      className={`scene-prop ${glow ? `glow-${glow}` : ""} ${kind ? `prop-${kind}` : ""}`}
+      style={{
+        left: `${x * 100}%`,
+        top: `${top * 100}%`,
+        width: `calc(var(--t) * ${(sw * k).toFixed(1)})`,
+        zIndex: z,
+        marginTop: dy ? `calc(var(--t) * ${-dy})` : undefined,
+        ["--k" as string]: k,
+      }}
+    >
+      <img alt="" src={src} draggable={false} style={{ aspectRatio: `${sw} / ${sh}` }} />
+      {say && (
+        <div className="say" style={{ left: "50%", translate: "-50% 0" }}>
+          {say}
+        </div>
+      )}
+      {kind === "lodge" && (
+        <>
+          <span className="lodge-sign">
+            {label}
+          </span>
+          <span className="smoke" />
+          <span className="smoke" />
+          <span className="smoke" />
+        </>
+      )}
+      {kind === "tree" && hung && hung.length > 0 && (
+        <>
+          {/* 걸린 방명록 하나가 오너먼트 하나. 색은 쓴 사람이 사는 섬의 색 */}
+          {hung.map((e, j) => {
+            const from = ISLAND_BY_ID[e.from_island];
+            return (
+              <span
+                key={e.id}
+                className="tree-orn"
+                aria-hidden
+                style={{
+                  left: `${TREE_SLOTS[j].x}%`,
+                  top: `${TREE_SLOTS[j].y}%`,
+                  ["--n" as string]: from ? islandColor(from) : "#fde68a",
+                  animationDelay: `${(j % 6) * -0.45}s`,
+                }}
+              />
+            );
+          })}
+          <span className="tree-count">🎄 방명록 {hung.length}</span>
+        </>
+      )}
+    </div>
+  );
+});
 
 export default function IslandScene({
   room,
@@ -1092,57 +1180,22 @@ export default function IslandScene({
       {props.map((p, i) => {
         const k = (p.k ?? 1) * (p.big ? bigScale : 1);
         return (
-          <div
+          <PropView
             key={i}
-            className={`scene-prop ${p.glow ? `glow-${p.glow}` : ""} ${p.kind ? `prop-${p.kind}` : ""}`}
-            style={{
-              left: `${p.x * 100}%`,
-              top: `${sy(p.y) * 100}%`,
-              width: `calc(var(--t) * ${(p.s.w * k).toFixed(1)})`,
-              zIndex: Math.round(p.y * 1000) + (p.lift ?? 0),
-              marginTop: p.dy ? `calc(var(--t) * ${-p.dy})` : undefined,
-              ["--k" as string]: k,
-            }}
-          >
-            <img alt="" src={p.s.src} draggable={false} style={{ aspectRatio: `${p.s.w} / ${p.s.h}` }} />
-            {p.say && (
-              <div className="say" style={{ left: "50%", translate: "-50% 0" }}>
-                {p.say}
-              </div>
-            )}
-            {p.kind === "lodge" && (
-              <>
-                <span className="lodge-sign">
-                  {island.emoji} {island.name}
-                </span>
-                <span className="smoke" />
-                <span className="smoke" />
-                <span className="smoke" />
-              </>
-            )}
-            {p.kind === "tree" && hung.length > 0 && (
-              <>
-                {/* 걸린 방명록 하나가 오너먼트 하나. 색은 쓴 사람이 사는 섬의 색 */}
-                {hung.map((e, j) => {
-                  const from = ISLAND_BY_ID[e.from_island];
-                  return (
-                    <span
-                      key={e.id}
-                      className="tree-orn"
-                      aria-hidden
-                      style={{
-                        left: `${TREE_SLOTS[j].x}%`,
-                        top: `${TREE_SLOTS[j].y}%`,
-                        ["--n" as string]: from ? islandColor(from) : "#fde68a",
-                        animationDelay: `${(j % 6) * -0.45}s`,
-                      }}
-                    />
-                  );
-                })}
-                <span className="tree-count">🎄 방명록 {hung.length}</span>
-              </>
-            )}
-          </div>
+            src={p.s.src}
+            sw={p.s.w}
+            sh={p.s.h}
+            x={p.x}
+            top={sy(p.y)}
+            k={k}
+            z={Math.round(p.y * 1000) + (p.lift ?? 0)}
+            dy={p.dy}
+            glow={p.glow}
+            kind={p.kind}
+            label={p.kind === "lodge" ? `${island.emoji} ${island.name}` : undefined}
+            hung={p.kind === "tree" ? hung : undefined}
+            say={p.say}
+          />
         );
       })}
 
@@ -1160,14 +1213,14 @@ export default function IslandScene({
             key={a.key}
             className={`actor ${a.mine ? "mine" : ""}`}
             style={{
-              left: `${a.x * 100}%`,
-              top: `${sy(a.y) * 100}%`,
+              // 위치는 transform으로 옮겨 레이아웃을 다시 계산하지 않고 GPU 합성으로 움직인다.
+              // 점프하면 잠깐 뜨고, 앉아 있으면 자리 윗면까지 내려가 걸터앉는다. 픽셀아트가 번지지 않게 정수 px로.
+              transform: `translate3d(${Math.round(a.x * dims.w)}px, ${Math.round(
+                sy(a.y) * dims.h -
+                  (a.jumpAt && now - a.jumpAt < JUMP_MS ? Math.sin((Math.PI * (now - a.jumpAt)) / JUMP_MS) * tPx * 12 : 0) +
+                  (a.sit ?? 0) * tPx,
+              )}px, 0) translate(-50%, -100%)`,
               zIndex: Math.round(a.y * 1000) + 1,
-              // 점프하면 잠깐 뜨고, 앉아 있으면 자리 윗면까지 내려가 걸터앉는다
-              translate:
-                (a.jumpAt && now - a.jumpAt < JUMP_MS) || a.sit
-                  ? `0 ${(-(a.jumpAt && now - a.jumpAt < JUMP_MS ? Math.sin((Math.PI * (now - a.jumpAt)) / JUMP_MS) * tPx * 12 : 0) + (a.sit ?? 0) * tPx).toFixed(1)}px`
-                  : undefined,
             }}
             onPointerDown={
               a.npc && npc

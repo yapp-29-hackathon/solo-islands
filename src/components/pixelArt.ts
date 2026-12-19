@@ -725,12 +725,16 @@ export function groundRects(
 /* ---------------- 팀 그림(teamArt)으로 만든 스프라이트 ---------------- */
 
 const teamCache = new Map<string, Sprite>();
+/** 섬 하나의 소품·주민 프레임을 넉넉히 덮는 크기. 밀려난 그림은 다시 그리면 된다 */
+const SPRITE_CACHE_MAX = 400;
 function fromCanvas(key: string, make: () => HTMLCanvasElement): Sprite {
   let hit = teamCache.get(key);
   if (!hit) {
     const c = make();
     hit = { src: c.toDataURL(), w: c.width, h: c.height };
     teamCache.set(key, hit);
+    // 캐릭터 후보를 계속 새로 뽑아도 메모리가 쌓이지 않게, 넘치면 가장 오래 전에 만든 그림부터 버린다
+    if (teamCache.size > SPRITE_CACHE_MAX) teamCache.delete(teamCache.keys().next().value!);
   }
   return hit;
 }

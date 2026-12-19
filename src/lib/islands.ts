@@ -24,6 +24,9 @@ export const GROUPS: Record<GroupId, { name: string; color: string }> = {
 
 export const CHRISTMAS_ID = "christmas";
 
+/** 광장(섬 화면)이 나타나는 시간. globals.css .scene의 scene-in과 같아야 한다 */
+export const SCENE_FADE_MS = 450;
+
 export const ISLANDS: Island[] = [
   {
     id: CHRISTMAS_ID,

@@ -4,7 +4,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { calledNpc } from "@/lib/npcs";
-import { CHRISTMAS_ID, GROUPS, ISLANDS, ISLAND_BY_ID, SOLO_ISLANDS, islandColor } from "@/lib/islands";
+import { CHRISTMAS_ID, GROUPS, ISLANDS, ISLAND_BY_ID, SCENE_FADE_MS, SOLO_ISLANDS, islandColor } from "@/lib/islands";
 import {
   cleanLook,
   cleanText,
@@ -366,11 +366,20 @@ export default function App() {
     setPhase("intro");
   };
 
+  // 바깥 눈은 광장이 다 나타난 뒤에 내린다 (페이드 중에는 비쳐 보이므로)
+  const [snowHidden, setSnowHidden] = useState(false);
+  useEffect(() => {
+    if (!room) return setSnowHidden(false);
+    const t = setTimeout(() => setSnowHidden(true), SCENE_FADE_MS);
+    return () => clearTimeout(t);
+  }, [room]);
+
   if (!mounted) return <main className="h-dvh w-full bg-polar" />;
 
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-polar text-white">
-      <Snow />
+      {/* 광장은 배경이 불투명해서 다 나타난 뒤엔 바깥 눈이 안 보인다 */}
+      {!snowHidden && <Snow />}
       <div className="absolute inset-0">
         <GlobeView
           stats={stats}
