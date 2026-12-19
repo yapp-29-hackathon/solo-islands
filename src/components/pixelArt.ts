@@ -780,11 +780,6 @@ function chibiLook(seed: number) {
 
 type ChibiLook = ReturnType<typeof chibiLook>;
 
-/** frame: 0 서 있기, 1·2 걷기. 옷과 목도리는 사람마다 다르다. */
-function drawChibi(seed: number, frame: 0 | 1 | 2) {
-  return drawChibiLook(chibiLook(seed), frame);
-}
-
 /** 생김새를 직접 받아 그린다. blink면 눈을 감고, item이 있으면 오른손에 든다 (섬지기용). */
 function drawChibiLook(L: ChibiLook, frame: 0 | 1 | 2, opts: { blink?: boolean; item?: NpcItem } = {}) {
   const coat = L.coat;
@@ -985,6 +980,255 @@ function drawChibiLook(L: ChibiLook, frame: 0 | 1 | 2, opts: { blink?: boolean; 
   );
 }
 
+/* ---------------- 주민: 크리스마스 니트를 입은 2등신 ---------------- */
+// 큰 둥근 머리, 작은 네모 눈과 옅은 볼터치, 어글리 스웨터와 남색 바지·갈색 부츠
+
+const H_SKIN = ["#ffe6cf", "#fbd5b0", "#eebd92", "#d9a47a"];
+/** 갈색, 짙은 갈색, 검정, 금발, 은발, 적갈색, 남색, 주황 */
+const H_HAIR = ["#6b4226", "#4a2f22", "#2a2230", "#f0cf6a", "#d8d8e2", "#b2472e", "#2f3d7a", "#e8843a"];
+/** 빨강, 초록, 노랑, 남색, 크림 */
+const H_KNIT = ["#d8323f", "#2f8a4a", "#f0c24a", "#2a3a6a", "#f4ead8"];
+const H_PANTS = ["#2a3352", "#3a3a4a", "#33405e"];
+const H_BOOT = "#6a4228";
+const H_CREAM = "#f4ead8";
+
+function holidayLook(seed: number) {
+  const r = art.rng(seed + 29);
+  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
+  const knit = pick(H_KNIT);
+  return {
+    skin: pick(H_SKIN),
+    hair: pick(H_HAIR),
+    /** 0 삐죽 짧은 머리, 1 단발, 2 긴 생머리, 3 옆으로 넘긴 머리, 4 단정한 짧은 머리, 5 긴 머리 옆 앞머리, 6 부스스한 머리, 7 올림머리 */
+    hairStyle: Math.floor(r() * 8),
+    /** 0 루돌프, 1 트리, 2 눈꽃, 3 줄무늬, 4 산타 옷, 5 하트 */
+    sweater: Math.floor(r() * 6),
+    knit,
+    /** 무늬 색은 바탕과 다른 색 */
+    accent: pick(H_KNIT.filter((c) => c !== knit)),
+    pants: pick(H_PANTS),
+    /** 0 없음, 1 산타 모자, 2 루돌프 뿔, 3 귀마개, 4 줄무늬 목도리 */
+    acc: r() < 0.4 ? 0 : 1 + Math.floor(r() * 4),
+    accColor: pick(["#d8323f", "#2f8a4a", "#f4ead8", "#f0c24a", "#e86a8a"]),
+  };
+}
+
+/** frame: 0 서 있기, 1·2 걷기 */
+function drawHoliday(seed: number, frame: 0 | 1 | 2) {
+  const L = holidayLook(seed);
+  return art.outline(
+    art.mk(20, 25, (R: RectFn) => {
+      const bob = frame === 1 ? 1 : 0;
+      const hy = 2 + bob; // 머리 맨 위
+      const hair = L.hair;
+      const hairD = shade(hair, -30);
+      const hairL = shade(hair, 36);
+      const st = L.hairStyle;
+      const longHair = st === 2 || st === 5;
+
+      // 뒷머리 (몸보다 먼저 그려 몸 뒤로 간다)
+      if (longHair) {
+        R(hair, 1, hy + 3, 3, 14);
+        R(hair, 16, hy + 3, 3, 14);
+        R(hairD, 1, hy + 15, 2, 2);
+        R(hairD, 17, hy + 15, 2, 2);
+      }
+      if (st === 1) {
+        R(hair, 2, hy + 3, 2, 8);
+        R(hair, 16, hy + 3, 2, 8);
+        R(hairD, 2, hy + 10, 2, 1);
+        R(hairD, 16, hy + 10, 2, 1);
+      }
+
+      // 머리통 (얼굴색)
+      R(L.skin, 6, hy, 8, 1);
+      R(L.skin, 4, hy + 1, 12, 1);
+      R(L.skin, 3, hy + 2, 14, 8);
+      R(L.skin, 4, hy + 10, 12, 1);
+      R(L.skin, 6, hy + 11, 8, 1);
+
+      // 머리카락 윗부분
+      R(hair, 6, hy, 8, 1);
+      R(hair, 4, hy + 1, 12, 1);
+      R(hair, 3, hy + 2, 14, 3);
+      R(hairL, 6, hy + 1, 4, 1);
+      R(hairL, 5, hy + 2, 2, 1);
+      // 앞머리
+      if (st === 0 || st === 6) {
+        R(hair, 4, hy + 5, 12, 1);
+        for (const x of [4, 6, 9, 12, 15]) R(hair, x, hy + 6, 1, 1);
+      } else if (st === 1) {
+        R(hair, 4, hy + 5, 12, 2);
+      } else if (st === 2) {
+        R(hair, 4, hy + 5, 5, 1);
+        R(hair, 11, hy + 5, 5, 1);
+        R(hair, 4, hy + 6, 3, 1);
+        R(hair, 13, hy + 6, 3, 1);
+      } else if (st === 3) {
+        R(hair, 4, hy + 5, 12, 1);
+        R(hair, 4, hy + 6, 8, 1);
+        R(hair, 4, hy + 7, 2, 1);
+      } else if (st === 5) {
+        R(hair, 4, hy + 5, 12, 1);
+        R(hair, 4, hy + 6, 6, 1);
+      } else {
+        R(hair, 4, hy + 5, 12, 1);
+        R(hair, 4, hy + 6, 1, 1);
+        R(hair, 15, hy + 6, 1, 1);
+      }
+      // 옆머리
+      const sideLen = longHair ? 9 : st === 1 ? 6 : 3;
+      R(hair, 3, hy + 5, 1, sideLen);
+      R(hair, 16, hy + 5, 1, sideLen);
+      // 머리 모양마다 튀어나온 곳
+      if ((st === 0 || st === 6) && L.acc !== 1) {
+        for (const x of [5, 8, 11, 14]) R(hair, x, hy - 1, 1, 1);
+      }
+      if (st === 6) {
+        R(hair, 2, hy + 3, 1, 1);
+        R(hair, 17, hy + 3, 1, 1);
+        R(hair, 2, hy + 6, 1, 1);
+        R(hair, 17, hy + 6, 1, 1);
+      }
+      if (st === 7 && L.acc !== 1) {
+        R(hair, 8, hy - 2, 4, 2);
+        R(hairL, 9, hy - 2, 1, 1);
+      }
+
+      // 눈: 작은 네모, 위는 짙게. 볼터치는 옅게.
+      for (const ex of [6, 12]) {
+        R("#3b2418", ex, hy + 7, 2, 1);
+        R("#7a4a2e", ex, hy + 8, 2, 1);
+      }
+      R("#f7b8b0", 4, hy + 9, 2, 1);
+      R("#f7b8b0", 14, hy + 9, 2, 1);
+
+      // 머리 소품
+      if (L.acc === 1) {
+        // 산타 모자: 오른쪽으로 꺾인 끝에 흰 방울
+        R("#d8323f", 4, hy - 1, 11, 1);
+        R("#d8323f", 3, hy, 14, 3);
+        R("#d8323f", 12, hy - 2, 4, 1);
+        R("#e8605f", 5, hy, 5, 1);
+        R("#ffffff", 16, hy - 2, 2, 2);
+        R("#ffffff", 2, hy + 3, 16, 2);
+      } else if (L.acc === 2) {
+        // 루돌프 뿔 머리띠
+        const ant = "#8a5a34";
+        R("#5a3a24", 3, hy + 2, 14, 1);
+        R(ant, 5, hy - 1, 1, 3);
+        R(ant, 4, hy - 2, 1, 1);
+        R(ant, 6, hy - 2, 1, 1);
+        R(ant, 14, hy - 1, 1, 3);
+        R(ant, 13, hy - 2, 1, 1);
+        R(ant, 15, hy - 2, 1, 1);
+      } else if (L.acc === 3) {
+        // 귀마개
+        R("#4a4a5a", 6, hy - 1, 8, 1);
+        R("#4a4a5a", 4, hy, 2, 1);
+        R("#4a4a5a", 14, hy, 2, 1);
+        R("#4a4a5a", 3, hy + 1, 1, 4);
+        R("#4a4a5a", 16, hy + 1, 1, 4);
+        R(L.accColor, 1, hy + 5, 3, 4);
+        R(L.accColor, 16, hy + 5, 3, 4);
+        R("#ffffff", 1, hy + 5, 1, 2);
+        R("#ffffff", 18, hy + 5, 1, 2);
+      }
+
+      // 스웨터
+      const top = 14 + bob;
+      const knit = L.sweater === 4 ? "#d8323f" : L.knit;
+      const acc = L.sweater === 4 ? "#ffffff" : L.accent;
+      const dark = shade(knit, -38);
+      const armL = frame === 1 ? 1 : 0;
+      const armR = frame === 2 ? 1 : 0;
+      R(knit, 5, top, 10, 21 - top);
+      R(dark, 7, top, 6, 1); // 목둘레
+      R(dark, 5, 20, 10, 1); // 고무단
+      // 팔: 소매, 소매 끝, 손
+      for (const [x, a] of [[3, armL], [15, armR]] as const) {
+        R(knit, x, top + 1 + a, 2, 3);
+        R(dark, x, top + 4 + a, 2, 1);
+        R(L.skin, x, top + 5 + a, 2, 1);
+      }
+      const y0 = top + 1;
+      if (L.sweater === 0) {
+        // 루돌프: 뿔, 얼굴, 빨간 코
+        const deer = knit === "#f4ead8" || knit === "#f0c24a" ? "#8a5a34" : "#c8955a";
+        R(acc, 7, y0, 1, 1);
+        R(acc, 12, y0, 1, 1);
+        R(deer, 8, y0 + 1, 4, 2);
+        R(deer, 9, y0 + 3, 2, 1);
+        R("#ff3b3b", 9, y0 + 4, 2, 1);
+        R(acc, 5, y0 + 2, 1, 1);
+        R(acc, 14, y0 + 2, 1, 1);
+      } else if (L.sweater === 1) {
+        // 트리: 노란 별과 장식
+        const tree = knit === "#2f8a4a" ? H_CREAM : "#2f8a4a";
+        R("#ffd45a", 9, y0, 2, 1);
+        R(tree, 9, y0 + 1, 2, 1);
+        R(tree, 8, y0 + 2, 4, 1);
+        R(tree, 7, y0 + 3, 6, 1);
+        R("#8a5a34", 9, y0 + 4, 2, 1);
+        R("#ff3b3b", 8, y0 + 2, 1, 1);
+        R("#5b8def", 11, y0 + 3, 1, 1);
+      } else if (L.sweater === 2) {
+        // 눈꽃: 위아래 지그재그 띠와 가운데 눈꽃
+        const flake = knit === H_CREAM ? "#2a3a6a" : "#ffffff";
+        for (let x = 5; x < 15; x += 2) R(acc, x, y0, 1, 1);
+        R(flake, 9, y0 + 1, 2, 3);
+        R(flake, 8, y0 + 2, 4, 1);
+        R(flake, 7, y0 + 1, 1, 1);
+        R(flake, 12, y0 + 1, 1, 1);
+        R(flake, 7, y0 + 3, 1, 1);
+        R(flake, 12, y0 + 3, 1, 1);
+        for (let x = 6; x < 15; x += 2) R(acc, x, y0 + 4, 1, 1);
+      } else if (L.sweater === 3) {
+        // 줄무늬: 몸통과 소매에 같은 줄
+        const stripe2 = knit === H_CREAM ? "#2f8a4a" : H_CREAM;
+        R(acc, 5, y0, 10, 1);
+        R(stripe2, 5, y0 + 2, 10, 1);
+        R(acc, 5, y0 + 4, 10, 1);
+        R(acc, 3, top + 2 + armL, 2, 1);
+        R(acc, 15, top + 2 + armR, 2, 1);
+      } else if (L.sweater === 4) {
+        // 산타 옷: 가운데 흰 털, 검은 허리띠와 금색 버클, 흰 밑단과 소매 끝
+        R("#ffffff", 9, top, 2, 21 - top);
+        R("#2b2140", 5, y0 + 3, 10, 1);
+        R("#f0c24a", 9, y0 + 3, 2, 1);
+        R("#ffffff", 5, 20, 10, 1);
+        R("#ffffff", 3, top + 4 + armL, 2, 1);
+        R("#ffffff", 15, top + 4 + armR, 2, 1);
+      } else {
+        // 하트 니트: 위아래 점 띠와 가운데 하트
+        for (let x = 6; x < 15; x += 2) R(H_CREAM === knit ? "#d8323f" : H_CREAM, x, y0, 1, 1);
+        R(acc, 7, y0 + 1, 2, 1);
+        R(acc, 11, y0 + 1, 2, 1);
+        R(acc, 7, y0 + 2, 6, 1);
+        R(acc, 8, y0 + 3, 4, 1);
+        R(acc, 9, y0 + 4, 2, 1);
+      }
+      if (L.acc === 4) {
+        // 줄무늬 목도리: 목에 두르고 한쪽 끝이 늘어진다
+        const sc = L.accColor === H_CREAM ? "#d8323f" : L.accColor;
+        for (let x = 5; x < 15; x++) R(Math.floor(x / 2) % 2 ? sc : "#ffffff", x, top, 1, 2);
+        for (let y = top + 2; y < top + 6; y++) R(y % 2 ? sc : "#ffffff", 12, y, 2, 1);
+      }
+
+      // 바지와 부츠. 걸을 때는 한쪽 발을 든다.
+      const l1 = frame === 1 ? 1 : 0;
+      const l2 = frame === 2 ? 1 : 0;
+      R(L.pants, 6, 21, 8, 1);
+      R(L.pants, 6, 22 - l1, 3, 1);
+      R(L.pants, 11, 22 - l2, 3, 1);
+      R(H_BOOT, 6, 23 - l1, 3, 1);
+      R(H_BOOT, 5, 24 - l1, 4, 1);
+      R(H_BOOT, 11, 23 - l2, 3, 1);
+      R(H_BOOT, 11, 24 - l2, 4, 1);
+    }),
+  );
+}
+
 /* ---------------- 섬지기 (섬마다 한 명) ---------------- */
 
 type NpcItem =
@@ -1106,7 +1350,7 @@ function drawNpc(room: string, frame: 0 | 1 | 2) {
 /** 광장 그림. 소품·노엘은 팀원 버전과 같은 그림이고, 주민은 우리가 새로 그린 2등신 캐릭터다. 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
 export const TEAM = {
   /** 주민: 생김새·옷·목도리는 번호마다 다르다. frame 0 서 있기, 1·2 걷기 */
-  avatar: (seed: number, frame: 0 | 1 | 2) => fromCanvas(`chibi-${seed}-${frame}`, () => drawChibi(seed, frame)),
+  avatar: (seed: number, frame: 0 | 1 | 2) => fromCanvas(`holiday-${seed}-${frame}`, () => drawHoliday(seed, frame)),
   keeper: (frame: 0 | 1 | 2) => fromCanvas(`keeper-${frame}`, () => art.keeper(frame)),
   /** 크리스마스섬이 아닌 섬의 섬지기. frame 2면 눈을 깜빡인다 */
   npc: (room: string, frame: 0 | 1 | 2) => fromCanvas(`npc-${room}-${frame === 2 ? 2 : 0}`, () => drawNpc(room, frame)),
