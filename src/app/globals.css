@@ -1292,6 +1292,19 @@ input {
     transform: scale(0.2, 0.1);
   }
 }
+/* 눈덩이에 맞은 눈사람은 옆으로 퍼지며 주저앉는다 */
+.made-snowman.melting img {
+  animation: snowman-melt 0.65s ease-in forwards;
+}
+@keyframes snowman-melt {
+  to {
+    transform: scale(1.5, 0.15);
+    opacity: 0;
+  }
+}
+.made-snowman .snow-bits {
+  top: 30%;
+}
 .sm-tag {
   position: absolute;
   top: 100%;

@@ -99,7 +99,15 @@ const ROLL_FULL_PX = 520;
 const ROLL_MIN = 0.15;
 /** 한 섬에 남는 눈사람 수. 넘치면 오래된 것부터 녹는다. */
 const SNOWMAN_MAX = 12;
-type Snowman = { id: number; room: string; x: number; y: number; size: number; nickname: string; at: number };
+/** brokeAt: 눈덩이에 맞아 무너지기 시작한 시각 */
+type Snowman = { id: string; room: string; x: number; y: number; size: number; nickname: string; at: number; brokeAt?: number };
+/** 무너지는 데 걸리는 시간 */
+const MELT_MS = 650;
+/** 눈덩이가 눈사람을 맞혔을 때 hit에 쓰는 이름 */
+const SM = "sm:";
+/** 눈에 맞으면 이만큼 못 움직인다. 풀린 뒤 IMMUNE_MS 동안은 다시 멈추지 않는다(계속 맞혀 묶어 두는 괴롭힘 방지). */
+const FREEZE_MS = 800;
+const IMMUNE_MS = 2000;
 type SnowmanFx = Extract<FxPayload, { kind: "snowman" }>;
 type BurstFx = Extract<FxPayload, { kind: "burst" }>;
 /** 굴리던 눈덩이가 사람에 부딪혀 터진 자리 */
@@ -111,7 +119,9 @@ const rollCells = (size: number) => 4 + 10 * size;
 const GUIDE_KEY = "solo.guide.v1";
 function pushSnowman(list: Snowman[], m: SnowmanFx): Snowman[] {
   const t = performance.now();
-  const next = [...list, { id: t + Math.random(), room: m.room, x: m.x, y: m.y, size: m.size, nickname: m.nickname, at: t }];
+  const id = m.id ?? `${t}-${Math.random()}`;
+  if (list.some((s) => s.id === id)) return list;
+  const next = [...list, { id, room: m.room, x: m.x, y: m.y, size: m.size, nickname: m.nickname, at: t }];
   const here = next.filter((s) => s.room === m.room);
   return here.length > SNOWMAN_MAX ? next.filter((s) => s !== here[0]) : next;
 }
@@ -205,6 +215,9 @@ export default function IslandScene({
   const rolling = useRef<{ dist: number } | null>(null);
   const snowmen = useRef<Snowman[]>([]);
   const bursts = useRef<Burst[]>([]);
+  /** 눈에 맞아 멈춘 시각 */
+  const frozenAt = useRef(-1e9);
+  const isFrozen = (t: number) => t >= frozenAt.current && t - frozenAt.current < FREEZE_MS;
   // 조작법 카드: 처음 한 번 뜨고, 위 ❓ 버튼으로 다시 연다
   const [guide, setGuide] = useState(() => {
     try {
@@ -334,11 +347,23 @@ export default function IslandScene({
     const ms = m.ms ?? BALL_MS;
     balls.current.push({ id: t + Math.random(), x: m.x, y: m.y, tx: m.tx, ty: m.ty, at: t, ms, hit: m.hit });
     if (!m.hit) return;
+    if (m.hit.startsWith(SM)) return breakSnowman(m.hit.slice(SM.length), t + ms);
+    if (m.hit === sessionKey) freezeMe(t + ms);
     splats.current.set(m.hit, t + ms);
     if (npc && m.hit === `npc-${room}`) bubbles.current.set(npc.name, { body: "앗, 차가워! ❄️", at: t + ms });
   }
   const launchRef = useRef(launch);
   launchRef.current = launch;
+
+  /** 세운 눈사람이 눈덩이에 맞아 무너진다 */
+  function breakSnowman(id: string, at: number) {
+    const sm = snowmen.current.find((x) => x.id === id);
+    if (sm && sm.brokeAt === undefined) sm.brokeAt = at;
+  }
+  /** 내가 눈에 맞으면 잠깐 멈춘다. 막 풀린 참이면 다시 멈추지 않는다. */
+  function freezeMe(at: number) {
+    if (at - frozenAt.current >= FREEZE_MS + IMMUNE_MS) frozenAt.current = at;
+  }
 
   /** 굴리던 눈덩이가 부딪혀 터진다. 맞은 사람은 눈 범벅이 된다. */
   function pop(m: BurstFx) {
@@ -347,6 +372,8 @@ export default function IslandScene({
     const r = remotes.current.get(m.key);
     if (r) r.roll = undefined;
     if (!m.hit) return;
+    if (m.hit.startsWith(SM)) return breakSnowman(m.hit.slice(SM.length), t);
+    if (m.hit === sessionKey) freezeMe(t);
     splats.current.set(m.hit, t);
     if (npc && m.hit === `npc-${room}`) bubbles.current.set(npc.name, { body: "으악, 눈덩이다! ❄️", at: t });
   }
@@ -503,6 +530,11 @@ export default function IslandScene({
           vy = dyp / dist;
         }
       }
+      // 눈에 맞으면 잠깐 얼어서 못 움직인다 (누르고 있던 키는 풀리면 이어진다)
+      if (isFrozen(now)) {
+        vx = 0;
+        vy = 0;
+      }
       const moving = vx !== 0 || vy !== 0;
       if (moving && sitting.current) {
         sitting.current = false;
@@ -621,6 +653,13 @@ export default function IslandScene({
     : [];
   const nearOn = nearMode && nearKeys.length > 0;
   // 굴리는 눈덩이는 내 발 앞에 있다
+  // 세워 둔 눈사람 중 아직 서 있는 것 (눈덩이 과녁). half는 맞는 너비의 절반(화면 픽셀).
+  const standingSnowmen = () =>
+    inside
+      ? []
+      : snowmen.current
+          .filter((m) => m.room === room && m.brokeAt === undefined)
+          .map((m) => ({ key: `${SM}${m.id}`, x: m.x, y: m.y, half: ((TEAM.snowman().w * (0.6 + 0.8 * m.size) * tPx) / 2) * 0.7 }));
   const ballAt = () => {
     const s = meState.current;
     return fit(s.x + (s.dir * 24) / dims.w, s.y + 0.002);
@@ -715,9 +754,9 @@ export default function IslandScene({
       const reach = THROW_MIN_PX + (THROW_MAX_PX - THROW_MIN_PX) * power;
       const s = meState.current;
       const H = dims.h * view.k;
-      let hit: Actor | null = null;
-      for (const a of actors) {
-        if (a.mine) continue;
+      // 사람·섬지기와 세워 둔 눈사람 중 그 줄에서 가장 가까운 것을 맞힌다
+      let hit: { key: string; x: number; y: number } | null = null;
+      for (const a of [...actors.filter((x) => !x.mine), ...standingSnowmen()]) {
         const dx = (a.x - s.x) * dims.w * s.dir;
         const dy = Math.abs((a.y - s.y) * H);
         if (dx > 8 && dx < reach && dy < 30 && (!hit || dx < (hit.x - s.x) * dims.w * s.dir)) hit = a;
@@ -766,7 +805,8 @@ export default function IslandScene({
         return;
       }
       const p = ballAt();
-      const m: SnowmanFx = { kind: "snowman", key: sessionKey, room, x: p.x, y: p.y, size, nickname: me.nickname };
+      const id = `${sessionKey.slice(0, 8)}-${Math.random().toString(36).slice(2, 10)}`;
+      const m: SnowmanFx = { kind: "snowman", key: sessionKey, room, x: p.x, y: p.y, size, nickname: me.nickname, id };
       snowmen.current = pushSnowman(snowmen.current, m);
       sendFx(m);
     },
@@ -779,7 +819,9 @@ export default function IslandScene({
       const p = ballAt();
       const H = dims.h * view.k;
       const reach = (rollCells(size) / 2 + 7) * tPx;
-      const hit = actors.find((a) => !a.mine && Math.abs((a.x - p.x) * dims.w) < reach && Math.abs((a.y - p.y) * H) < 18);
+      const hit =
+        actors.find((a) => !a.mine && Math.abs((a.x - p.x) * dims.w) < reach && Math.abs((a.y - p.y) * H) < 18) ??
+        standingSnowmen().find((m) => Math.abs((m.x - p.x) * dims.w) < reach + m.half && Math.abs((m.y - p.y) * H) < 18);
       if (!hit) return;
       rolling.current = null;
       pending.current = {};
@@ -791,7 +833,7 @@ export default function IslandScene({
     closeGuide,
     exit: () => insideRef.current && leaveLodge(),
     jump: () => {
-      if (!me || performance.now() - jumpAt.current < JUMP_MS) return;
+      if (!me || performance.now() - jumpAt.current < JUMP_MS || isFrozen(performance.now())) return;
       jumpAt.current = performance.now();
       pending.current = { jump: true };
     },
@@ -1112,15 +1154,16 @@ export default function IslandScene({
       })}
 
       {/* 세워 둔 눈사람 */}
-      {snowmen.current
+      {(snowmen.current = snowmen.current.filter((m) => m.brokeAt === undefined || now - m.brokeAt < MELT_MS))
         .filter((m) => m.room === room && !inside)
         .map((m) => {
           const s = TEAM.snowman();
           const k = 0.6 + 0.8 * m.size;
+          const melting = m.brokeAt !== undefined && now >= m.brokeAt;
           return (
             <div
               key={m.id}
-              className="scene-prop made-snowman"
+              className={`scene-prop made-snowman ${melting ? "melting" : ""}`}
               style={{
                 left: `${m.x * 100}%`,
                 top: `${sy(m.y) * 100}%`,
@@ -1129,7 +1172,19 @@ export default function IslandScene({
               }}
             >
               <img alt="" src={s.src} draggable={false} style={{ aspectRatio: `${s.w} / ${s.h}` }} />
-              {now - m.at < 6000 && <span className="sm-tag">{m.nickname}님의 눈사람</span>}
+              {now - m.at < 6000 && !melting && <span className="sm-tag">{m.nickname}님의 눈사람</span>}
+              {melting && (
+                <>
+                  <div className="snow-bits" aria-hidden>
+                    {BITS.map(([dx, dy], i) => (
+                      <i key={i} style={{ ["--dx" as string]: `${dx * 1.6}px`, ["--dy" as string]: `${dy * 1.2}px` }} />
+                    ))}
+                  </div>
+                  <div className="pow" aria-hidden>
+                    와르르!
+                  </div>
+                </>
+              )}
             </div>
           );
         })}
@@ -1245,7 +1300,7 @@ export default function IslandScene({
             <li><span><kbd>Enter</kbd></span>말하기 (머리 위 말풍선)</li>
             <li><span><kbd>F</kbd></span>가까운 것과 놀기: 섬지기에게 말 걸기, 불 쬐기, 오두막, 방명록 트리</li>
             <li><span><kbd>Space</kbd></span>점프</li>
-            <li><span><kbd>Q</kbd></span>꾹 눌렀다 떼면 눈덩이 던지기 (오래 누를수록 멀리)</li>
+            <li><span><kbd>Q</kbd></span>꾹 눌렀다 떼면 눈덩이 (오래 누를수록 멀리). 맞은 사람은 잠깐 얼고, 눈사람은 무너져요</li>
             <li><span><kbd>E</kbd></span>누른 채 걸으면 눈덩이가 커지고, 떼면 눈사람. 사람에 부딪히면 퍽!</li>
             <li><span><kbd>C</kbd></span>가까이 있는 사람끼리만 대화</li>
             <li><span><kbd>1</kbd>~<kbd>4</kbd></span>감정 표현 ❤️ 😭 😂 🎄</li>

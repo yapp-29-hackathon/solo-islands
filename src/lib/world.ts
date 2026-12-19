@@ -64,7 +64,7 @@ export type MovePayload = {
 export type FxPayload =
   | { kind: "emote"; key: string; room: string; emote: number }
   | { kind: "snow"; key: string; room: string; x: number; y: number; tx: number; ty: number; hit: string | null; ms?: number }
-  | { kind: "snowman"; key: string; room: string; x: number; y: number; size: number; nickname: string }
+  | { kind: "snowman"; key: string; room: string; x: number; y: number; size: number; nickname: string; id?: string }
   | { kind: "burst"; key: string; room: string; x: number; y: number; size: number; hit: string | null };
 
 /** 남이 보낸 몸짓은 모양과 범위를 다시 맞춘다. 이상하면 버린다. */
@@ -92,7 +92,9 @@ export function cleanFx(v: unknown): FxPayload | null {
     const size = typeof o.size === "number" && Number.isFinite(o.size) ? Math.min(1, Math.max(0, o.size)) : null;
     const nickname = str(o.nickname)?.slice(0, 24);
     if (x === null || y === null || size === null || !nickname) return null;
-    return { kind: "snowman", key, room, x, y, size, nickname };
+    // 눈사람을 부술 때 모두가 같은 눈사람을 찾을 수 있게 세운 사람이 붙인 이름
+    const id = str(o.id)?.slice(0, 40);
+    return { kind: "snowman", key, room, x, y, size, nickname, ...(id && { id }) };
   }
   if (o.kind === "burst") {
     const [x, y] = [num(o.x), num(o.y)];
