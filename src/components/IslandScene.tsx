@@ -775,6 +775,7 @@ export default function IslandScene({
     target.current = null;
     sitting.current = false;
     rolling.current = null;
+    charging.current = null;
     pending.current = {};
   };
   const exitPos = useRef({ x: 0.5, y: 0.6 });
@@ -784,15 +785,21 @@ export default function IslandScene({
   };
   const leaveLodge = () => goInside(false, exitPos.current);
   // 눈덩이: 보는 방향으로 날아가 그 줄에 있는 가장 가까운 사람(섬지기 포함)을 맞힌다. 맞았는지는 던진 쪽이 정해 알린다.
+  // 오두막 안에서는 던지지 않는다.
   actRef.current = {
     chargeStart: () => {
-      if (me && charging.current === null && performance.now() - lastFx.current >= 550) charging.current = performance.now();
+      if (!me) return;
+      if (insideRef.current) {
+        bubbles.current.set(me.nickname, { body: "오두막 안에서는 눈을 던질 수 없어요 🏠", at: performance.now() });
+        return;
+      }
+      if (charging.current === null && performance.now() - lastFx.current >= 550) charging.current = performance.now();
     },
     throwSnow: () => {
       const start = charging.current;
       charging.current = null;
       const t = performance.now();
-      if (!me || start === null) return;
+      if (!me || start === null || insideRef.current) return;
       lastFx.current = t;
       const power = Math.min(1, (t - start) / CHARGE_MS);
       const reach = THROW_MIN_PX + (THROW_MAX_PX - THROW_MIN_PX) * power;
@@ -1352,7 +1359,7 @@ export default function IslandScene({
             <li><span><kbd>Enter</kbd></span>말하기 (머리 위 말풍선)</li>
             <li><span><kbd>F</kbd></span>가까운 것과 놀기: 섬지기에게 말 걸기, 불 쬐기, 오두막, 방명록 트리</li>
             <li><span><kbd>Space</kbd></span>점프</li>
-            <li><span><kbd>Q</kbd></span>꾹 눌렀다 떼면 눈덩이 (오래 누를수록 멀리). 맞은 사람은 잠깐 얼고, 눈사람은 무너져요</li>
+            <li><span><kbd>Q</kbd></span>꾹 눌렀다 떼면 눈덩이 (오래 누를수록 멀리). 맞은 사람은 잠깐 얼고, 눈사람은 무너져요. 오두막 안에서는 못 던져요</li>
             <li><span><kbd>E</kbd></span>누른 채 걸으면 눈덩이가 커지고, 떼면 눈사람. 사람에 부딪히면 퍽!</li>
             <li><span><kbd>C</kbd></span>가까이 있는 사람끼리만 대화</li>
             <li><span><kbd>1</kbd>~<kbd>4</kbd></span>감정 표현 ❤️ 😭 😂 🎄</li>
@@ -1388,24 +1395,28 @@ export default function IslandScene({
         {/* 몸짓 버튼은 입력창 바로 위 */}
         {me && (
           <div className="fx-bar">
-            <button
-              type="button"
-              // 누르고 있다가 떼면 던진다. 오래 누를수록 멀리 간다.
-              onPointerDown={() => actRef.current.chargeStart()}
-              onPointerUp={() => actRef.current.throwSnow()}
-              onPointerCancel={() => (charging.current = null)}
-              title="눈덩이 던지기 (Q를 누르고 있다가 떼기, 오래 누를수록 멀리)"
-            >
-              ❄️ <small>Q</small>
-            </button>
-            <button
-              type="button"
-              className={rolling.current ? "on" : ""}
-              onClick={() => (rolling.current ? actRef.current.rollEnd() : actRef.current.rollStart())}
-              title="눈사람 만들기 (E를 누른 채 걷다가 떼기)"
-            >
-              {rolling.current ? "⛄ 여기에 세우기" : <>⛄ <small>E</small></>}
-            </button>
+            {!inside && (
+              <>
+                <button
+                  type="button"
+                  // 누르고 있다가 떼면 던진다. 오래 누를수록 멀리 간다.
+                  onPointerDown={() => actRef.current.chargeStart()}
+                  onPointerUp={() => actRef.current.throwSnow()}
+                  onPointerCancel={() => (charging.current = null)}
+                  title="눈덩이 던지기 (Q를 누르고 있다가 떼기, 오래 누를수록 멀리)"
+                >
+                  ❄️ <small>Q</small>
+                </button>
+                <button
+                  type="button"
+                  className={rolling.current ? "on" : ""}
+                  onClick={() => (rolling.current ? actRef.current.rollEnd() : actRef.current.rollStart())}
+                  title="눈사람 만들기 (E를 누른 채 걷다가 떼기)"
+                >
+                  {rolling.current ? "⛄ 여기에 세우기" : <>⛄ <small>E</small></>}
+                </button>
+              </>
+            )}
             {EMOTES.map((em, i) => (
               <button key={em} type="button" onClick={() => actRef.current.emote(i)} title={`감정 표현 (${i + 1})`}>
                 {em} <small>{i + 1}</small>
