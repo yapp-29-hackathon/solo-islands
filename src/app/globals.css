@@ -569,7 +569,7 @@ input {
 }
 .sprite {
   /* 작은 화면에서는 소품 크기에 맞춰 캐릭터도 줄인다 */
-  width: calc(var(--t) * 18);
+  width: calc(var(--t) * 22);
   height: auto;
   image-rendering: pixelated;
   filter: drop-shadow(0 3px 0 rgba(11, 18, 48, 0.35));
@@ -1070,7 +1070,7 @@ input {
   background: rgba(232, 185, 74, 0.2);
 }
 .look-opt img {
-  width: 3.4rem;
+  width: 4.4rem;
   image-rendering: pixelated;
 }
 .look-actions {

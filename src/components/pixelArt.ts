@@ -734,15 +734,200 @@ function fromCanvas(key: string, make: () => HTMLCanvasElement): Sprite {
   return hit;
 }
 
-/** 팀원 버전과 같은 그림. 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
-export const TEAM = {
-  /** 주민: 생김새는 사람마다 다르고, 외투는 자기 섬의 색. frame 0 서 있기, 1·2 걷기 */
-  avatar: (seed: number, coat: string, frame: 0 | 1 | 2) =>
-    fromCanvas(`avatar-${seed}-${coat}-${frame}`, () => {
-      const look = art.lookFromSeed(seed);
-      look.coat = coat;
-      return art.avatar(look, frame);
+/* ---------------- 주민 캐릭터 (머리가 큰 2등신) ---------------- */
+
+type RectFn = (c: string, x: number, y: number, w?: number, h?: number) => void;
+
+function shade(hex: string, amt: number) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v + amt)));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+
+const C_SKIN = ["#ffe6cf", "#fbd5b0", "#eebd92", "#cf9568", "#96623f"];
+const C_HAIR = ["#3b2b33", "#6b4226", "#a8683a", "#e2b558", "#f08a5d", "#e8799e", "#9a7ad8", "#4a6fc2", "#2f8a6a", "#cfc8dc", "#c2413b"];
+const C_EYE = ["#5a3b8c", "#2f6fb5", "#2f8a5a", "#9a5a2a", "#c2413b", "#3a3f5a"];
+const C_SCARF = ["#d8323f", "#2a7458", "#ffd45a", "#5b8def", "#ffffff", "#e86a8a", "#7a5ab8"];
+const C_ACC = ["#d8323f", "#2a7458", "#ffd45a", "#fdf6ee", "#e86a8a", "#5b8def"];
+const C_PANTS = ["#3a3a5a", "#4a3a2a", "#2a3a4a", "#5a4a6a"];
+const LINE = "#2b2140";
+
+/** 번호 하나로 정해지는 생김새. 머리 모양이 보이도록 모자는 셋 중 하나만 쓴다. */
+function chibiLook(seed: number) {
+  const r = art.rng(seed + 17);
+  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
+  return {
+    skin: pick(C_SKIN),
+    hair: pick(C_HAIR),
+    /** 0 짧은 머리, 1 긴 머리, 2 단발, 3 양갈래, 4 옆으로 묶은 머리, 5 당고머리 */
+    hairStyle: Math.floor(r() * 6),
+    /** 0 가르마 없는 앞머리, 1 가운데 가르마, 2 한쪽으로 넘긴 앞머리 */
+    bangs: Math.floor(r() * 3),
+    eye: pick(C_EYE),
+    /** 0 없음, 1 비니, 2 산타 모자, 3 귀마개, 4 루돌프 뿔, 5 리본 */
+    hat: r() < 0.62 ? 0 : 1 + Math.floor(r() * 5),
+    acc: pick(C_ACC),
+    scarf: pick(C_SCARF),
+    pants: pick(C_PANTS),
+    glasses: r() < 0.12,
+  };
+}
+
+/** frame: 0 서 있기, 1·2 걷기. 외투는 자기 섬의 색. */
+function drawChibi(seed: number, coat: string, frame: 0 | 1 | 2) {
+  const L = chibiLook(seed);
+  return art.outline(
+    art.mk(20, 25, (R: RectFn) => {
+      const bob = frame === 1 ? 1 : 0;
+      const hy = 3 + bob; // 머리 맨 위
+      const hairD = shade(L.hair, -28);
+
+      // 뒷머리
+      if (L.hairStyle === 1) {
+        R(L.hair, 1, hy + 4, 18, 13);
+        R(hairD, 1, hy + 15, 3, 2);
+        R(hairD, 16, hy + 15, 3, 2);
+      }
+      if (L.hairStyle === 2) R(L.hair, 1, hy + 4, 18, 10);
+      if (L.hairStyle === 3) {
+        R(L.hair, 0, hy + 3, 3, 10);
+        R(L.hair, 17, hy + 3, 3, 10);
+        R(hairD, 0, hy + 11, 2, 2);
+        R(hairD, 18, hy + 11, 2, 2);
+        R(L.acc, 1, hy + 2, 2, 2);
+        R(L.acc, 17, hy + 2, 2, 2);
+      }
+      if (L.hairStyle === 4) {
+        R(L.hair, 16, hy + 1, 4, 9);
+        R(hairD, 18, hy + 8, 2, 3);
+        R(L.acc, 16, hy + 2, 2, 2);
+      }
+      if (L.hairStyle === 5) {
+        R(L.hair, 2, hy - 2, 4, 4);
+        R(L.hair, 14, hy - 2, 4, 4);
+        R(shade(L.hair, 30), 3, hy - 2, 2, 1);
+        R(shade(L.hair, 30), 15, hy - 2, 2, 1);
+      }
+
+      // 머리
+      R(L.hair, 4, hy, 12, 1);
+      R(L.hair, 3, hy + 1, 14, 1);
+      R(L.hair, 2, hy + 2, 16, 9);
+      R(L.hair, 3, hy + 11, 14, 1);
+      R(shade(L.hair, 34), 6, hy + 1, 5, 1);
+      R(shade(L.hair, 34), 5, hy + 2, 2, 1);
+
+      // 얼굴
+      R(L.skin, 4, hy + 5, 12, 6);
+      R(L.skin, 3, hy + 6, 14, 4);
+      R(L.skin, 4, hy + 11, 12, 1);
+      R(L.skin, 6, hy + 12, 8, 1);
+      // 앞머리
+      if (L.bangs === 0) {
+        R(L.hair, 4, hy + 5, 12, 1);
+        R(L.hair, 4, hy + 6, 2, 1);
+        R(L.hair, 8, hy + 6, 1, 1);
+        R(L.hair, 11, hy + 6, 1, 1);
+        R(L.hair, 14, hy + 6, 2, 1);
+      } else if (L.bangs === 1) {
+        R(L.hair, 4, hy + 5, 5, 1);
+        R(L.hair, 11, hy + 5, 5, 1);
+        R(L.hair, 4, hy + 6, 3, 1);
+        R(L.hair, 13, hy + 6, 3, 1);
+      } else {
+        R(L.hair, 4, hy + 5, 10, 1);
+        R(L.hair, 4, hy + 6, 6, 1);
+        R(L.hair, 4, hy + 7, 2, 1);
+      }
+      // 옆머리
+      R(L.hair, 3, hy + 6, 1, 4);
+      R(L.hair, 16, hy + 6, 1, 4);
+
+      // 큰 눈: 위는 짙은 눈꺼풀, 아래는 눈동자 색, 왼쪽 위에 반짝임
+      for (const ex of [6, 12]) {
+        R(LINE, ex, hy + 7, 2, 1);
+        R(L.eye, ex, hy + 8, 2, 2);
+        R(shade(L.eye, 60), ex, hy + 9, 2, 1);
+        R("#ffffff", ex, hy + 8, 1, 1);
+      }
+      R("#ff9aa8", 4, hy + 10, 2, 1);
+      R("#ff9aa8", 14, hy + 10, 2, 1);
+      R("#c0605a", 9, hy + 11, 2, 1);
+      if (L.glasses) {
+        R(LINE, 5, hy + 6, 4, 1);
+        R(LINE, 11, hy + 6, 4, 1);
+        R(LINE, 5, hy + 10, 4, 1);
+        R(LINE, 11, hy + 10, 4, 1);
+        R(LINE, 5, hy + 7, 1, 3);
+        R(LINE, 14, hy + 7, 1, 3);
+        R(LINE, 9, hy + 8, 2, 1);
+      }
+
+      // 모자
+      if (L.hat === 1) {
+        R(L.acc, 4, hy - 1, 12, 1);
+        R(L.acc, 3, hy, 14, 3);
+        R(shade(L.acc, -45), 2, hy + 3, 16, 2);
+        R(shade(L.acc, 40), 5, hy, 4, 1);
+        R("#ffffff", 8, hy - 3, 4, 2);
+      } else if (L.hat === 2) {
+        R("#d8323f", 4, hy - 1, 12, 1);
+        R("#d8323f", 3, hy, 14, 3);
+        R("#d8323f", 9, hy - 3, 8, 2);
+        R("#e8605f", 5, hy, 5, 1);
+        R("#ffffff", 16, hy - 3, 3, 3);
+        R("#ffffff", 2, hy + 3, 16, 2);
+      } else if (L.hat === 3) {
+        R("#3a2f3a", 4, hy - 1, 12, 1);
+        R(L.acc, 0, hy + 5, 3, 5);
+        R(L.acc, 17, hy + 5, 3, 5);
+        R(shade(L.acc, 40), 0, hy + 5, 2, 2);
+      } else if (L.hat === 4) {
+        for (const [ax, dir] of [[4, -1], [15, 1]] as const) {
+          R("#8a5a34", ax, hy - 3, 1, 4);
+          R("#8a5a34", ax + dir, hy - 3, 1, 1);
+          R("#8a5a34", ax - dir, hy - 2, 1, 1);
+        }
+        R("#d8323f", 3, hy + 1, 14, 1);
+      } else if (L.hat === 5) {
+        R(L.acc, 6, hy - 2, 3, 3);
+        R(L.acc, 11, hy - 2, 3, 3);
+        R(shade(L.acc, -45), 9, hy - 1, 2, 2);
+      }
+
+      // 목도리
+      const top = 16 + bob;
+      R(L.scarf, 5, top, 10, 2);
+      R(shade(L.scarf, -40), 5, top + 1, 10, 1);
+      R(L.scarf, 12, top + 2, 2, 3);
+      // 외투: 아래로 살짝 퍼진다
+      R(coat, 6, top + 1, 8, 6 - bob);
+      R(coat, 5, 21, 10, 2);
+      R(shade(coat, -30), 5, 22, 10, 1);
+      R(shade(coat, -18), 9, top + 2, 1, 4 - bob);
+      // 팔
+      const armL = frame === 1 ? 1 : 0;
+      const armR = frame === 2 ? 1 : 0;
+      R(coat, 4, top + 1 + armL, 2, 3);
+      R(coat, 14, top + 1 + armR, 2, 3);
+      R(L.skin, 4, top + 4 + armL, 2, 1);
+      R(L.skin, 14, top + 4 + armR, 2, 1);
+      // 다리
+      const l1 = frame === 1 ? 1 : 0;
+      const l2 = frame === 2 ? 1 : 0;
+      R(L.pants, 7, 23, 2, 2 - l1);
+      R(L.pants, 11, 23, 2, 2 - l2);
+      R("#3a2a2a", 7, 24 - l1, 2, 1);
+      R("#3a2a2a", 11, 24 - l2, 2, 1);
     }),
+  );
+}
+
+/** 광장 그림. 소품·노엘은 팀원 버전과 같은 그림이고, 주민은 우리가 새로 그린 2등신 캐릭터다. 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
+export const TEAM = {
+  /** 주민: 생김새는 번호마다 다르고, 외투는 자기 섬의 색. frame 0 서 있기, 1·2 걷기 */
+  avatar: (seed: number, coat: string, frame: 0 | 1 | 2) =>
+    fromCanvas(`chibi-${seed}-${coat}-${frame}`, () => drawChibi(seed, coat, frame)),
   keeper: (frame: 0 | 1 | 2) => fromCanvas(`keeper-${frame}`, () => art.keeper(frame)),
   seal: (frame: 0 | 1 | 2) => fromCanvas(`seal-${frame}`, () => art.seal(frame)),
   flame: (frame: number) =>
