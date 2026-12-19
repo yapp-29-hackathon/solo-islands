@@ -108,6 +108,15 @@ const SM = "sm:";
 /** 눈에 맞으면 이만큼 못 움직인다. 풀린 뒤 IMMUNE_MS 동안은 다시 멈추지 않는다(계속 맞혀 묶어 두는 괴롭힘 방지). */
 const FREEZE_MS = 800;
 const IMMUNE_MS = 2000;
+// 모닥불(0.28, 0.745) 둘레 통나무 자리 넷: 왼쪽, 오른쪽, 앞, 뒤. dir은 앉았을 때 보는 쪽.
+const FIRE_SEATS: { x: number; y: number; dir: 1 | -1 }[] = [
+  { x: 0.235, y: 0.75, dir: 1 },
+  { x: 0.325, y: 0.752, dir: -1 },
+  { x: 0.28, y: 0.775, dir: 1 },
+  { x: 0.28, y: 0.72, dir: -1 },
+];
+// 다른 사람이 자리에서 이만큼(화면 픽셀) 안에 있으면 찬 자리로 본다
+const SEAT_PX = 10;
 type SnowmanFx = Extract<FxPayload, { kind: "snowman" }>;
 type BurstFx = Extract<FxPayload, { kind: "burst" }>;
 /** 굴리던 눈덩이가 사람에 부딪혀 터진 자리 */
@@ -715,8 +724,23 @@ export default function IslandScene({
     setText((t) => (npc.call.test(t) ? t : `${npc.name}, ${t}`));
     inputRef.current?.focus();
   };
+  // 모닥불 둘레 자리 넷 중 남이 없는 곳에 앉는다. 다 차 있으면 못 앉는다.
   const sitByFire = () => {
-    Object.assign(meState.current, { x: 0.235, y: 0.752, dir: 1 });
+    const taken = (seat: { x: number; y: number }) =>
+      others.some((u) => {
+        const r = remotes.current.get(u.key);
+        return !!r && Math.hypot((r.tx - seat.x) * dims.w, (r.ty - seat.y) * dims.h * view.k) < SEAT_PX;
+      });
+    const s = meState.current;
+    const free = FIRE_SEATS.filter((seat) => !taken(seat)).sort(
+      (a, b) => Math.hypot(a.x - s.x, a.y - s.y) - Math.hypot(b.x - s.x, b.y - s.y),
+    );
+    if (!free.length) {
+      say("자리가 다 찼어요… 🔥 조금 기다려 볼까요?");
+      return;
+    }
+    const seat = free[0];
+    Object.assign(s, { x: seat.x, y: seat.y + 0.002, dir: seat.dir });
     keys.current.clear();
     target.current = null;
     sitting.current = true;
@@ -869,9 +893,7 @@ export default function IslandScene({
     { s: TEAM.lamp(), x: 0.56, y: 0.81, glow: "lamp" },
     { s: TEAM.firePit(), x: 0.28, y: 0.745, glow: "fire", solid: { w: 0.9, d: 0.5 }, act: { label: "불 쬐기", run: sitByFire } },
     { s: TEAM.flame(Math.floor(now / 160)), x: 0.28, y: 0.745, lift: 3, dy: 5 },
-    { s: TEAM.logSeat(), x: 0.235, y: 0.75 },
-    { s: TEAM.logSeat(), x: 0.325, y: 0.752 },
-    { s: TEAM.logSeat(), x: 0.28, y: 0.775 },
+    ...FIRE_SEATS.map((seat): Prop => ({ s: TEAM.logSeat(), x: seat.x, y: seat.y })),
     { s: TEAM.bench(), x: 0.71, y: 0.71, solid: { w: 0.95, d: 0.3 } },
     { s: TEAM.bush(2), x: 0.2, y: 0.67 },
     { s: TEAM.bush(5), x: 0.8, y: 0.66 },
