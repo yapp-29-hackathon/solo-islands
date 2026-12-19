@@ -336,6 +336,7 @@ export default function App() {
           focusId={focusId}
           autoRotate={!selectedId && !room && !flight && phase === "map"}
           flight={flight}
+          inRoom={!!room}
           onZoomInto={(id) => {
             if (phase !== "map" || room || flight) return;
             // 들어갈 수 있는 섬(크리스마스섬·내 섬)은 바로 열고, 아니면 안내 카드를 보여 준다
@@ -588,7 +589,7 @@ function Ticker({ residents }: { residents: Resident[] }) {
   const island = ISLAND_BY_ID[r.island_id];
   const reason = r.reason && !r.flagged ? clip(r.reason, 26) : null;
   return (
-    <div className="ticker" role="status">
+    <div className="ticker">
       <div key={`${r.id}-${tick}`} className="ticker-line">
         <span className="when">{ago(r.created_at, Date.now())}</span>
         <span>

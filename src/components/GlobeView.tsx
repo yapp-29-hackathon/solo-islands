@@ -18,6 +18,8 @@ type Props = {
   onSelect: (id: string) => void;
   /** 스크롤로 섬 가까이 확대했을 때 */
   onZoomInto: (id: string) => void;
+  /** 섬 광장이 열려 있는지. 닫히면 확대돼 있던 지도를 다시 물린다. */
+  inRoom: boolean;
 };
 
 const GLOBE_R = 100;
@@ -475,7 +477,7 @@ type LabelDatum = IslandDatum & { online: number; mine: boolean };
 /** 이보다 가까이 확대하면 그 섬에 들어간다 (고도, 지구 반지름 = 1) */
 const ZOOM_ENTER_ALTITUDE = 0.33;
 
-export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flight, onSelect, onZoomInto }: Props) {
+export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flight, onSelect, onZoomInto, inRoom }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const onSelectRef = useRef(onSelect);
@@ -579,6 +581,14 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     c.addEventListener("change", onChange);
     return () => c.removeEventListener("change", onChange);
   }, []);
+
+  // 확대해서 들어갔던 광장에서 나오면 섬이 한눈에 보이는 거리로 물러난다
+  useEffect(() => {
+    const g = globeRef.current;
+    if (!g || inRoom) return;
+    const pov = g.pointOfView();
+    if (pov.altitude < 0.6) g.pointOfView({ ...pov, lat: pov.lat - 8, altitude: 0.95 * portraitZoom() }, 700);
+  }, [inRoom]);
 
   useEffect(() => {
     const g = globeRef.current;

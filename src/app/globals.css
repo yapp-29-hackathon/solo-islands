@@ -999,10 +999,28 @@ input {
   }
 }
 @media (max-width: 640px) {
+  /* 좁은 화면에서는 순위판이 지구본을 가려서 숨긴다 (소식 띠는 남긴다) */
   .top-board {
-    width: 11rem;
+    display: none;
   }
-  .top-row {
-    font-size: 0.75rem;
+  .hud-btn {
+    padding: 0.35rem 0.5rem;
+    font-size: 0.7rem;
   }
+}
+.hud-btn,
+.scene-title .title {
+  white-space: nowrap;
+}
+/* 섬 이름이 길면 버튼을 밀어내지 않고 말줄임한다 */
+.scene-title,
+.scene-title > div {
+  min-width: 0;
+}
+.scene-title .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scene-top > .flex {
+  flex-shrink: 0;
 }
