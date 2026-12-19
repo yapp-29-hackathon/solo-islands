@@ -158,9 +158,10 @@ function supabaseWorld(): World {
           if (status === "SUBSCRIBED" && meRef) await ch.track(meRef);
         });
       // 접속 상태 변경이 한쪽에 전달되지 않은 채 남는 일이 있어, 주기적으로 지금 상태를 다시 알린다
+      // 보이는 탭만, 20초에 한 번 (접속자가 많을 때 재전송이 몰리지 않게)
       const beat = setInterval(() => {
-        if (meRef && ch.state === "joined") void ch.track(meRef);
-      }, 15000);
+        if (meRef && ch.state === "joined" && !document.hidden) void ch.track(meRef);
+      }, 20000);
       return () => {
         clearInterval(beat);
         if (channel === ch) channel = null;

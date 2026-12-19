@@ -11,7 +11,6 @@ export type IslandStat = { population: number; online: number };
 type Props = {
   stats: Record<string, IslandStat>;
   myIslandId: string | null;
-  selectedId: string | null;
   focusId: string | null;
   autoRotate: boolean;
   /** 산타 썰매가 from 섬에서 to 섬까지 ms 동안 날아간다. from이 없으면 근처 바다에서 날아온다. */
@@ -402,6 +401,15 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
     if (!g || !flight) return;
     const to = ISLANDS.find((x) => x.id === flight.to);
     if (!to) return;
+    const arrive = () => {
+      if (to.id === CHRISTMAS_ID) g.pointOfView({ lat: 66, lng: g.pointOfView().lng, altitude: 1.2 }, 0);
+      else g.pointOfView({ lat: to.lat - 14, lng: to.lng, altitude: 0.95 }, 0);
+    };
+    // '동작 줄이기'를 켠 사용자(짧은 시간으로 넘어옴)에게는 썰매·따라가는 카메라 없이 도착 시점만 맞춘다
+    if (flight.ms < 1000) {
+      arrive();
+      return;
+    }
     const from = ISLANDS.find((x) => x.id === flight.from);
     const unit = (lat: number, lng: number) => {
       const c = g.getCoords(lat, lng, 0);
@@ -480,8 +488,7 @@ export default function GlobeView({ stats, myIslandId, focusId, autoRotate, flig
       cancelAnimationFrame(raf);
       scene.remove(sleigh, ...sparks);
       // 대피소에서 지도로 돌아왔을 때 도착한 섬이 보이도록 시점을 맞춰 둔다
-      if (to.id === CHRISTMAS_ID) g.pointOfView({ lat: 66, lng: g.pointOfView().lng, altitude: 1.2 }, 0);
-      else g.pointOfView({ lat: to.lat - 14, lng: to.lng, altitude: 0.95 }, 0);
+      arrive();
       passengerMat.dispose();
     };
   }, [flight]);

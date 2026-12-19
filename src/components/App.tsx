@@ -83,6 +83,8 @@ export default function App() {
     if (!flight) return;
     const t = setTimeout(() => {
       setRoom(flight.to);
+      // 지도로 돌아왔을 때 다른 섬을 누르면 시점이 다시 맞춰지도록, 지금 보는 섬을 기록해 둔다
+      setFocusId(flight.to);
       setFlight(null);
     }, flight.ms);
     return () => clearTimeout(t);
@@ -253,6 +255,8 @@ export default function App() {
   );
 
   const enterRoom = (id: string) => {
+    // 날아가는 중이거나 이미 그 대피소에 있으면 다시 출발하지 않는다 (가려진 버튼이 키보드로 눌리는 경우)
+    if (flight || room === id) return;
     // 출발지: 지금 있던 대피소 → 없으면 산타가 사는 크리스마스섬 → 크리스마스섬으로 갈 땐 내 섬
     const from = room ?? (id === CHRISTMAS_ID ? (me?.islandId ?? null) : CHRISTMAS_ID);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -329,7 +333,6 @@ export default function App() {
         <GlobeView
           stats={stats}
           myIslandId={me?.islandId ?? null}
-          selectedId={selectedId ?? room}
           focusId={focusId}
           autoRotate={!selectedId && !room && !flight && phase === "map"}
           flight={flight}
