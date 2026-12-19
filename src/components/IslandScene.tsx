@@ -43,7 +43,9 @@ type Solid = { x: number; y: number; rx: number; ry: number };
 const depthIn = (o: Solid, x: number, y: number) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2;
 
 type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number };
-type Bubble = { body: string; at: number };
+type Bubble = { body: string; at: number; near?: boolean };
+/** 이만큼(화면 픽셀) 안에 있으면 '가까이 있는 사람' */
+const NEAR_PX = 170;
 
 type Props = {
   room: string;
@@ -55,6 +57,8 @@ type Props = {
   noelName: string;
   noelBusy: boolean;
   onSend: (body: string) => void;
+  /** 가까이 있는 사람(접속 키)에게만 말하기 */
+  onSendNear: (body: string, keys: string[]) => void;
   sendMove: (m: MovePayload) => void;
   onSwitch: (id: string) => void;
   onExit: () => void;
@@ -78,6 +82,7 @@ export default function IslandScene({
   noelName,
   noelBusy,
   onSend,
+  onSendNear,
   sendMove,
   onSwitch,
   onExit,
@@ -108,6 +113,7 @@ export default function IslandScene({
   const inputRef = useRef<HTMLInputElement>(null);
   const [, tick] = useReducer((x: number) => (x + 1) % 1_000_000, 0);
   const [text, setText] = useState("");
+  const [nearMode, setNearMode] = useState(false);
 
   const meState = useRef({ ...spawnFor(sessionKey), dir: 1 as 1 | -1, moving: false });
   const keys = useRef(new Set<string>());
@@ -160,7 +166,7 @@ export default function IslandScene({
       if (seenIds.current.has(m.id)) continue;
       seenIds.current.add(m.id);
       if (now - enteredAt.current < 1500) continue; // 지난 대화는 말풍선 없이
-      bubbles.current.set(m.nickname, { body: m.body, at: now });
+      bubbles.current.set(m.nickname, { body: m.body, at: now, near: m.to !== undefined });
     }
   }, [messages]);
 
@@ -318,7 +324,7 @@ export default function IslandScene({
     const b = bubbles.current.get(name);
     if (!b || now < b.at - 1500 || now - Math.max(b.at, 0) > BUBBLE_MS) return null;
     if (now < b.at) return null;
-    return b.body;
+    return b;
   };
 
   // 이 방에 있는 사람 (나 제외)
@@ -327,6 +333,16 @@ export default function IslandScene({
     [presence, room, sessionKey],
   );
   const onlineCount = others.length + (me ? 1 : 0);
+  // 내 근처에 있는 사람들: 이 사람들끼리만 말할 수 있다
+  const nearKeys = me
+    ? others
+        .filter((u) => {
+          const p = remotes.current.get(u.key) ?? spawnFor(u.key + room);
+          return Math.hypot((p.x - meState.current.x) * dims.w, (p.y - meState.current.y) * dims.h * view.k) < NEAR_PX;
+        })
+        .map((u) => u.key)
+    : [];
+  const nearOn = nearMode && nearKeys.length > 0;
   const mySeed = look ?? hash(sessionKey) % 9973;
   const myColor = me ? islandColor(ISLAND_BY_ID[me.islandId]) : "#94a3b8";
 
@@ -524,7 +540,8 @@ export default function IslandScene({
                 : undefined
             }
           >
-            {say && <div className={`say ${a.noel ? "say-noel" : ""}`}>{say}</div>}
+            {say && <div className={`say ${a.noel ? "say-noel" : ""} ${say.near ? "say-near" : ""}`}>{say.near ? `🤫 ${say.body}` : say.body}</div>}
+            {a.mine && nearOn && <div className="near-ring" aria-hidden />}
             {a.noel && noelBusy && <div className="say say-noel">…</div>}
             <img
               alt=""
@@ -602,7 +619,7 @@ export default function IslandScene({
               닫기
             </button>
           </div>
-          <p className="look-note">외투 색은 내 섬의 색이에요.</p>
+          <p className="look-note">목도리 색은 내 섬의 색이에요.</p>
         </div>
       )}
 
@@ -610,11 +627,14 @@ export default function IslandScene({
       <div data-ui className="scene-bottom">
         <div className="chatlog">
           {log.length === 0 ? (
-            <div className="text-white/50">WASD·방향키로 움직이고, Enter로 말해요. 말하고 나면 바로 다시 움직일 수 있어요.</div>
+            <div className="text-white/50">
+              WASD·방향키로 움직이고, Enter로 말해요. 다른 사람 가까이 가면 🤫 버튼으로 그 사람들끼리만 말할 수 있어요.
+            </div>
           ) : (
             log.map((m) => (
-              <div key={m.id} className="truncate">
-                <b className={!m.resident_id && m.nickname === noelName ? "text-amber-300" : "text-sky-200"}>
+              <div key={m.id} className={`truncate ${m.to ? "text-pink-200" : ""}`}>
+                {m.to && "🤫 "}
+                <b className={!m.resident_id && m.nickname === noelName ? "text-amber-300" : m.to ? "text-pink-300" : "text-sky-200"}>
                   {m.nickname}
                 </b>
                 : {m.body}
@@ -624,21 +644,39 @@ export default function IslandScene({
         </div>
         {me ? (
           <form
-            className="chat-input"
+            className={`chat-input ${nearOn ? "chat-near" : ""}`}
             onSubmit={(e) => {
               e.preventDefault();
               // 말하고 나면(빈 채로 Enter를 눌러도) 입력창에서 나와 바로 다시 움직일 수 있게 한다
               inputRef.current?.blur();
               if (!text.trim()) return;
-              onSend(text);
+              if (nearOn) onSendNear(text, nearKeys);
+              else onSend(text);
               setText("");
             }}
           >
+            {nearKeys.length > 0 && (
+              <button
+                type="button"
+                className={`near-toggle ${nearOn ? "on" : ""}`}
+                aria-pressed={nearOn}
+                title="가까이 있는 사람들끼리만 말하기"
+                onClick={() => setNearMode(!nearOn)}
+              >
+                🤫 {nearKeys.length + 1}명
+              </button>
+            )}
             <input
               ref={inputRef}
               value={text}
               onChange={(e) => setText(Array.from(e.target.value).slice(0, 120).join(""))}
-              placeholder={isHub ? "Enter를 눌러 말하기 ('노엘'을 부르면 대답해요)" : "Enter를 눌러 말하기"}
+              placeholder={
+                nearOn
+                  ? `가까이 있는 ${nearKeys.length + 1}명끼리만 말하기 (기록이 남지 않아요)`
+                  : isHub
+                    ? "Enter를 눌러 말하기 ('노엘'을 부르면 대답해요)"
+                    : "Enter를 눌러 말하기"
+              }
             />
             <button className="primary-btn !px-4 !py-2" disabled={!text.trim()}>
               말하기

@@ -1084,3 +1084,43 @@ input {
   font-size: 0.7rem;
   opacity: 0.6;
 }
+
+/* ---------------- 가까이 있는 사람끼리 대화 ---------------- */
+.say-near {
+  border-color: #c0457a;
+  background: #ffe3ef;
+}
+.say-near::after {
+  background: #ffe3ef;
+  border-color: #c0457a;
+}
+.near-ring {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 340px;
+  height: 120px;
+  transform: translateX(-50%);
+  border: 2px dashed rgba(232, 121, 158, 0.75);
+  border-radius: 50%;
+  background: rgba(232, 121, 158, 0.08);
+  pointer-events: none;
+  z-index: -1;
+}
+.near-toggle {
+  flex-shrink: 0;
+  border: 2px solid var(--ink);
+  background: var(--ivory);
+  color: var(--ink);
+  padding: 0 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.near-toggle.on {
+  background: #e8799e;
+  color: #fff;
+}
+.chat-input.chat-near {
+  border-color: #e8799e;
+}

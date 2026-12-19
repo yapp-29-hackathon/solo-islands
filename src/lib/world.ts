@@ -20,6 +20,8 @@ export type ChatMessage = {
   island_id: string | null;
   body: string;
   created_at: string;
+  /** 가까이 있는 사람끼리만 나눈 말이면 받을 사람들의 접속 키. DB에 남기지 않는다. */
+  to?: string[];
 };
 
 export type PresenceUser = {

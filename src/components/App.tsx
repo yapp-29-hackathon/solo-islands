@@ -153,8 +153,15 @@ export default function App() {
       { key: sessionKey.current || getSessionKey(), nickname: "구경꾼", islandId: null, room: null },
       {
         onResident: addResidentLocal,
-        onMessage: (m) => {
+        onMessage: (raw) => {
+          let m = raw;
           if (m.room !== roomRef.current) return;
+          // 가까이 대화는 받는 사람에 내가 있을 때만 보인다. 남이 보낸 값이라 모양과 길이를 다시 맞춘다.
+          if (m.to !== undefined) {
+            if (!Array.isArray(m.to) || !m.to.includes(sessionKey.current)) return;
+            m = { ...m, body: clip(cleanText(String(m.body ?? "")), 200), to: m.to.filter((k) => typeof k === "string") };
+            if (!m.body) return;
+          }
           setMessages((prev) => (prev.some((p) => p.id === m.id) ? prev : [...prev, m].slice(-200)));
         },
         onPresence: setPresence,
@@ -272,6 +279,25 @@ export default function App() {
     setRoom(null);
     setSelectedId(null);
     setFlight({ from: from === id ? null : from, to: id, key: Date.now(), ms: reduced ? 300 : FLIGHT_MS });
+  };
+
+  /** 가까이 있는 사람들에게만 말한다. DB에 남기지 않고 실시간으로만 보낸다. */
+  const sendNear = (body: string, keys: string[]) => {
+    if (!world || !me || !room) return;
+    const text = clip(cleanText(body.trim()), 200);
+    if (!text || keys.length === 0) return;
+    const m: ChatMessage = {
+      id: newId(),
+      room,
+      resident_id: me.residentId,
+      nickname: me.nickname,
+      island_id: me.islandId,
+      body: text,
+      created_at: new Date().toISOString(),
+      to: [sessionKey.current || getSessionKey(), ...keys],
+    };
+    world.say(m);
+    setMessages((prev) => [...prev, m].slice(-200));
   };
 
   const send = async (body: string) => {
@@ -475,6 +501,7 @@ export default function App() {
           noelName={NOEL_NAME}
           noelBusy={noelBusy}
           onSend={send}
+          onSendNear={sendNear}
           sendMove={world.sendMove}
           onSwitch={(id) => enterRoom(id)}
           onExit={() => setRoom(null)}
