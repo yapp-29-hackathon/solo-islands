@@ -157,7 +157,12 @@ function supabaseWorld(): World {
           // 다시 연결됐을 때도 가장 최근 상태(방·닉네임)를 알린다
           if (status === "SUBSCRIBED" && meRef) await ch.track(meRef);
         });
+      // 접속 상태 변경이 한쪽에 전달되지 않은 채 남는 일이 있어, 주기적으로 지금 상태를 다시 알린다
+      const beat = setInterval(() => {
+        if (meRef && ch.state === "joined") void ch.track(meRef);
+      }, 15000);
       return () => {
+        clearInterval(beat);
         if (channel === ch) channel = null;
         void sb.removeChannel(ch);
       };
