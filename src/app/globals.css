@@ -610,7 +610,12 @@ input {
   white-space: nowrap;
   color: var(--ivory);
 }
+/* 이름표 아래에 겹쳐 띄운다. 캐릭터 상자 안에 끼우면 생겼다 사라질 때 캐릭터가 위아래로 튄다. */
 .interact-tip {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
   margin-top: 3px;
   border: 2px solid var(--ink);
   background: var(--ivory);
