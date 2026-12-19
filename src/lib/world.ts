@@ -49,6 +49,8 @@ export type MovePayload = {
   islandId: string | null;
   /** 막 점프했을 때만 true */
   jump?: boolean;
+  /** 오두막 안에 있으면 true */
+  in?: boolean;
 };
 
 export type WorldHandlers = {

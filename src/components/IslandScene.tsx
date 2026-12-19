@@ -28,6 +28,13 @@ function clampToFloor(x: number, y: number) {
   return { x: FLOOR.cx + dx * k * FLOOR.rx, y: FLOOR.cy + dy * k * FLOOR.ry };
 }
 
+/** 오두막 안: 걸을 수 있는 네모 (기준 바닥 좌표) */
+const ROOM = { x0: 0.16, x1: 0.84, y0: 0.5, y1: 0.86 };
+const clampToRoom = (x: number, y: number) => ({
+  x: Math.min(ROOM.x1, Math.max(ROOM.x0, x)),
+  y: Math.min(ROOM.y1, Math.max(ROOM.y0, y)),
+});
+
 function hash(s: string) {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -42,7 +49,7 @@ function spawnFor(key: string) {
 type Solid = { x: number; y: number; rx: number; ry: number };
 const depthIn = (o: Solid, x: number, y: number) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2;
 
-type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number; jumpAt?: number };
+type Remote = { x: number; y: number; tx: number; ty: number; dir: 1 | -1; moving: boolean; seen: number; jumpAt?: number; in?: boolean };
 /** F로 할 수 있는 일. x·y는 기준 바닥 좌표 */
 type Act = { x: number; y: number; label: string; run: () => void };
 /** 이만큼(화면 픽셀) 안에 있는 가장 가까운 것 하나에 F가 닿는다 */
@@ -148,6 +155,10 @@ export default function IslandScene({
   const sitting = useRef(false);
   const actRef = useRef({ jump: () => {}, exit: () => {} });
   const pickingRef = useRef(false);
+  // 오두막 안에 있는지. 다른 사람에게는 이동 정보(in)로 알린다.
+  const [inside, setInside] = useState(false);
+  const insideRef = useRef(false);
+  const fit = (x: number, y: number) => (insideRef.current ? clampToRoom(x, y) : clampToFloor(x, y));
   const noelPos = { x: 0.61, y: 0.6 };
   // 캐릭터 고르기: 후보 여덟 가지를 보여 주고, 마음에 드는 게 없으면 다시 뽑는다
   const [picking, setPicking] = useState(false);
@@ -164,6 +175,8 @@ export default function IslandScene({
     meState.current = { ...spawnFor(sessionKey + room), dir: 1, moving: false };
     target.current = null;
     sitting.current = false;
+    insideRef.current = false;
+    setInside(false);
     setPicking(false);
     // 섬지기 노엘은 크리스마스섬에만 있다
     if (isHub)
@@ -182,6 +195,8 @@ export default function IslandScene({
       if (r) Object.assign(r, { tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: t });
       else remotes.current.set(m.key, (r = { x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: m.moving, seen: t }));
       if (m.jump) r.jumpAt = t;
+      // 문을 드나들면 화면을 가로질러 미끄러지지 않게 바로 옮긴다
+      if (!!r.in !== !!m.in) Object.assign(r, { x: m.x, y: m.y, in: !!m.in });
     };
     return () => {
       moveBus.current = null;
@@ -303,11 +318,11 @@ export default function IslandScene({
             const d = depthIn(o, q.x, q.y);
             return d >= 1 || d >= depthIn(o, s.x, s.y);
           });
-        let c = clampToFloor(nx, ny);
+        let c = fit(nx, ny);
         if (!free(c)) {
           // 막히면 가로나 세로 한쪽으로만 미끄러진다
-          const sideX = clampToFloor(nx, s.y);
-          const sideY = clampToFloor(s.x, ny);
+          const sideX = fit(nx, s.y);
+          const sideY = fit(s.x, ny);
           if (vx && free(sideX)) c = sideX;
           else if (vy && free(sideY)) c = sideY;
           else {
@@ -332,6 +347,7 @@ export default function IslandScene({
           nickname: me.nickname,
           islandId: me.islandId,
           ...(pending.current?.jump && { jump: true }),
+          ...(insideRef.current && { in: true }),
         });
         pending.current = null;
         lastSent = now;
@@ -363,7 +379,7 @@ export default function IslandScene({
     const rect = sceneRef.current!.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const y = FLOOR.cy + ((e.clientY - rect.top) / rect.height - view.cy) / view.k;
-    target.current = clampToFloor(x, y);
+    target.current = fit(x, y);
   };
 
   const now = performance.now();
@@ -378,11 +394,12 @@ export default function IslandScene({
   };
 
   // 이 방에 있는 사람 (나 제외)
-  const others = useMemo(
-    () => presence.filter((u) => u.room === room && u.key !== sessionKey),
-    [presence, room, sessionKey],
-  );
-  const onlineCount = others.length + (me ? 1 : 0);
+  const roomOthers = presence.filter((u) => u.room === room && u.key !== sessionKey);
+  const isIn = (key: string) => !!remotes.current.get(key)?.in;
+  // 오두막 안과 밖은 서로 보이지 않는다
+  const others = roomOthers.filter((u) => isIn(u.key) === inside);
+  const onlineCount = roomOthers.length + (me ? 1 : 0);
+  const insideCount = roomOthers.filter((u) => isIn(u.key)).length + (inside ? 1 : 0);
   // 내 근처에 있는 사람들: 이 사람들끼리만 말할 수 있다
   const nearKeys = me
     ? others
@@ -398,7 +415,7 @@ export default function IslandScene({
 
   type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; noel?: boolean; jumpAt?: number };
   const actors: Actor[] = [
-    ...(isHub
+    ...(isHub && !inside
       ? [{ key: "noel", ...noelPos, dir: -1 as const, moving: false, nickname: noelName, color: "#c8402f", seed: 0, noel: true }]
       : []),
     ...others.map((u) => {
@@ -449,6 +466,22 @@ export default function IslandScene({
     pending.current = {};
     say("🔥 불멍 중… 따뜻하다");
   };
+  const goInside = (v: boolean, pos: { x: number; y: number }) => {
+    insideRef.current = v;
+    setInside(v);
+    Object.assign(meState.current, pos);
+    keys.current.clear();
+    target.current = null;
+    sitting.current = false;
+    pending.current = {};
+  };
+  const exitPos = useRef({ x: 0.5, y: 0.6 });
+  const enterLodge = (x: number, y: number) => {
+    exitPos.current = clampToFloor(x, y + 0.05);
+    goInside(true, { x: 0.5, y: 0.82 });
+  };
+  const leaveLodge = () => goInside(false, exitPos.current);
+  actRef.current.exit = () => insideRef.current && leaveLodge();
   actRef.current.jump = () => {
     if (!me || performance.now() - jumpAt.current < JUMP_MS) return;
     jumpAt.current = performance.now();
@@ -494,13 +527,27 @@ export default function IslandScene({
     { s: TEAM.candyCane(), x: 0.465, y: 0.835 },
     { s: TEAM.candyCane(), x: 0.535, y: 0.835 },
   ];
-  const props: Prop[] = isHub
+  // 오두막 안: 새 그림 없이 있는 소품으로 꾸민다
+  const indoor: Prop[] = [
+    { s: TEAM.lamp(), x: 0.3, y: 0.52, glow: "lamp" },
+    { s: TEAM.lamp(), x: 0.7, y: 0.52, glow: "lamp" },
+    { s: TEAM.firePit(), x: 0.5, y: 0.56, k: 1.5, glow: "fire", solid: { w: 0.9, d: 0.5 }, act: { label: "코코아 마시기", run: () => say("☕ 따뜻한 코코아 한 잔. 밖은 추워도 여긴 괜찮아.") } },
+    { s: TEAM.flame(Math.floor(now / 160)), x: 0.5, y: 0.56, k: 1.5, lift: 3, dy: 7 },
+    { s: TEAM.logSeat(), x: 0.42, y: 0.64 },
+    { s: TEAM.logSeat(), x: 0.58, y: 0.64 },
+    { s: TEAM.bigTree(), x: 0.78, y: 0.6, k: 0.55, solid: { w: 0.5, d: 0.22 } },
+    { s: TEAM.gifts(), x: 0.71, y: 0.63, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
+    { s: TEAM.bench(), x: 0.26, y: 0.72, solid: { w: 0.95, d: 0.3 } },
+  ];
+  const props: Prop[] = inside
+    ? indoor
+    : isHub
     ? [
         ...common,
         { s: TEAM.bigTree(), x: 0.5, y: 0.57, k: 1.5, big: true, solid: { w: 0.5, d: 0.22 } },
         { s: TEAM.gifts(), x: 0.45, y: 0.585, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
         { s: TEAM.gifts(), x: 0.555, y: 0.59, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
-        { s: TEAM.lodge(), x: 0.25, y: 0.53, k: 0.72, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 } },
+        { s: TEAM.lodge(), x: 0.25, y: 0.53, k: 0.72, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 }, act: { label: "오두막 들어가기", run: () => enterLodge(0.25, 0.53) } },
         { s: TEAM.booth(), x: 0.77, y: 0.54, solid: { w: 0.92, d: 0.28 }, act: { label: "크리스마스 운세 뽑기", run: () => say(`🔮 ${pick(FORTUNES)}`) } },
         { s: TEAM.board(), x: 0.67, y: 0.5, solid: { w: 0.85, d: 0.18 } },
         { s: TEAM.snowman(), x: 0.68, y: 0.63, solid: { w: 0.8, d: 0.5 }, act: { label: "눈사람 쓰다듬기", run: () => say("⛄ 같이 대피해 줘서 고마워!") } },
@@ -508,7 +555,7 @@ export default function IslandScene({
       ]
     : [
         ...common,
-        { s: TEAM.lodge(), x: 0.5, y: 0.52, k: 0.9, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 } },
+        { s: TEAM.lodge(), x: 0.5, y: 0.52, k: 0.9, big: true, kind: "lodge", solid: { w: 0.92, d: 0.24 }, act: { label: "오두막 들어가기", run: () => enterLodge(0.5, 0.52) } },
         ...(landmark ? [{ s: landmark, x: 0.76, y: 0.59, k: 1.6, kind: "landmark", solid: { w: 0.8, d: 0.3 } } satisfies Prop] : []),
         { s: TEAM.snowman(), x: 0.63, y: 0.6, solid: { w: 0.8, d: 0.5 }, act: { label: "눈사람 쓰다듬기", run: () => say("⛄ 같이 대피해 줘서 고마워!") } },
         { s: TEAM.mailbox(), x: 0.38, y: 0.59, solid: { w: 0.6, d: 0.4 } },
@@ -524,13 +571,14 @@ export default function IslandScene({
     const ry = (wPx * p.solid.d) / 2 / (dims.h * view.k) + 0.006;
     return [{ x: p.x, y: p.y - ry * 0.75, rx, ry }];
   });
-  if (isHub) solids.push({ x: noelPos.x, y: noelPos.y - 0.008, rx: 0.022, ry: 0.016 });
+  if (isHub && !inside) solids.push({ x: noelPos.x, y: noelPos.y - 0.008, rx: 0.022, ry: 0.016 });
   solidsRef.current = solids;
 
   // 가장 가까운 할 일 하나
   const acts: Act[] = [
     ...props.flatMap((p) => (p.act ? [{ x: p.x, y: p.y, ...p.act }] : [])),
-    ...(isHub ? [{ ...noelPos, label: "노엘에게 말 걸기", run: callNoel }] : []),
+    ...(isHub && !inside ? [{ ...noelPos, label: "노엘에게 말 걸기", run: callNoel }] : []),
+    ...(inside ? [{ x: 0.5, y: ROOM.y1, label: "밖으로 나가기", run: leaveLodge }] : []),
   ];
   let nearest: Act | null = null;
   if (me) {
@@ -563,18 +611,40 @@ export default function IslandScene({
         if (wheelOut.current > 260) onExit();
       }}
     >
-      <div className="scene-aurora" />
-      <div className="scene-sea" />
-      <svg
-        className="scene-ground"
-        viewBox={`0 0 ${grid.w} ${grid.h}`}
-        preserveAspectRatio="none"
-        shapeRendering="crispEdges"
-        aria-hidden
-        dangerouslySetInnerHTML={{ __html: ground }}
-      />
-
-      <div className="scene-snow" aria-hidden />
+      {inside ? (
+        <div className="scene-interior" aria-hidden>
+          <div
+            className="room"
+            style={{
+              top: `${sy(0.28) * 100}%`,
+              bottom: `${(1 - sy(0.9)) * 100}%`,
+              ["--rug" as string]: islandColor(island),
+            }}
+          >
+            <div className="room-wall">
+              <span className="room-window" />
+              <span className="room-window" />
+            </div>
+            <div className="room-rug" />
+            <div className="room-door" />
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="scene-aurora" />
+          <div className="scene-sea" />
+          <svg
+            className="scene-ground"
+            viewBox={`0 0 ${grid.w} ${grid.h}`}
+            preserveAspectRatio="none"
+            shapeRendering="crispEdges"
+            aria-hidden
+            dangerouslySetInnerHTML={{ __html: ground }}
+          />
+          <div className="scene-snow" aria-hidden />
+        </>
+      )}
+      <div key={String(inside)} className="scene-fade" aria-hidden />
 
       {props.map((p, i) => {
         const k = (p.k ?? 1) * (p.big ? bigScale : 1);
@@ -607,9 +677,11 @@ export default function IslandScene({
       })}
 
       {/* 눈밭을 어슬렁거리는 물범 */}
-      <div className="scene-prop seal-walk" style={{ top: `${sy(0.8) * 100}%`, width: "calc(var(--t) * 24)", zIndex: 800 }}>
-        <img alt="" src={TEAM.seal(idleFrame).src} draggable={false} />
-      </div>
+      {!inside && (
+        <div className="scene-prop seal-walk" style={{ top: `${sy(0.8) * 100}%`, width: "calc(var(--t) * 24)", zIndex: 800 }}>
+          <img alt="" src={TEAM.seal(idleFrame).src} draggable={false} />
+        </div>
+      )}
 
       {actors.map((a) => {
         const say = bubbleFor(a.nickname);
@@ -662,13 +734,26 @@ export default function IslandScene({
         <div className="scene-title">
           <span className="text-3xl">{island.emoji}</span>
           <div>
-            <div className="title text-lg leading-tight sm:text-2xl">{island.name} 대피소</div>
+            <div className="title text-lg leading-tight sm:text-2xl">
+              {island.name} {inside ? "오두막" : "대피소"}
+            </div>
             <div className="whitespace-nowrap text-xs text-emerald-300">
-              ● {onlineCount}명 접속 중 <span className="text-amber-200">· 누적 {population}명</span>
+              {inside ? (
+                <>🏠 안에 {insideCount}명 · 섬 전체 {onlineCount}명</>
+              ) : (
+                <>
+                  ● {onlineCount}명 접속 중 <span className="text-amber-200">· 누적 {population}명</span>
+                </>
+              )}
             </div>
           </div>
         </div>
         <div className="flex gap-2">
+          {inside && (
+            <button className="hud-btn" onClick={leaveLodge}>
+              🚪 나가기 (Esc)
+            </button>
+          )}
           {me && (
             <button
               className="hud-btn"
