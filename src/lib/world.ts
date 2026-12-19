@@ -2,6 +2,7 @@
 
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
 import type { GuestbookEntry } from "./guestbook";
+import { LOOK_LIMIT, SEED_LOOKS } from "@/lib/look";
 
 export type Resident = {
   id: string;
@@ -36,7 +37,10 @@ export type PresenceUser = {
 
 /** 다른 사람이 보낸 생김새 번호는 그대로 믿지 않고 정수 범위로 맞춘다 */
 export function cleanLook(v: unknown): number | undefined {
-  return typeof v === "number" && Number.isFinite(v) ? Math.abs(Math.floor(v)) % 100000 : undefined;
+  if (typeof v !== "number" || !Number.isFinite(v)) return undefined;
+  const n = Math.abs(Math.floor(v));
+  // 직접 꾸민 생김새(100000 이상)는 그대로, 그 밖의 값은 예전처럼 번호 생김새로 접는다
+  return n < LOOK_LIMIT ? n : n % SEED_LOOKS;
 }
 
 export type MovePayload = {
