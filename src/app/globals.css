@@ -1239,17 +1239,85 @@ input {
   pointer-events: none;
 }
 .splat {
+  /* 머리 위에 얹힌 눈 덩어리. 눈밭에서도 보이게 하늘색 테두리를 두른다. */
+  position: absolute;
+  left: 50%;
+  top: 4%;
+  width: 52%;
+  height: 20%;
+  transform: translateX(-50%);
+  background:
+    radial-gradient(circle at 22% 70%, #fff 0 26%, transparent 28%),
+    radial-gradient(circle at 78% 66%, #fff 0 24%, transparent 26%),
+    radial-gradient(circle at 50% 45%, #fff 0 36%, transparent 38%),
+    radial-gradient(circle at 36% 22%, #fff 0 18%, transparent 20%);
+  filter: drop-shadow(1px 0 0 #6f9bd6) drop-shadow(-1px 0 0 #6f9bd6) drop-shadow(0 1px 0 #6f9bd6) drop-shadow(0 -1px 0 #6f9bd6);
+  animation: splat-land 0.25s ease-out;
+  z-index: 2;
+  pointer-events: none;
+}
+@keyframes splat-land {
+  from {
+    transform: translateX(-50%) scale(1.6, 0.4);
+  }
+}
+/* 맞은 사람: 잠깐 흔들리고 푸르스름하게 언다 */
+.sprite.frozen {
+  animation: hit-shake 0.45s ease-out;
+  filter: drop-shadow(0 3px 0 rgba(11, 18, 48, 0.35)) drop-shadow(0 0 3px #bfe3ff) saturate(0.45) brightness(1.12);
+}
+@keyframes hit-shake {
+  20% {
+    translate: -4px 0;
+  }
+  40% {
+    translate: 4px 0;
+  }
+  60% {
+    translate: -3px 0;
+  }
+  80% {
+    translate: 2px 0;
+  }
+}
+/* 사방으로 튀는 눈 조각 */
+.snow-bits {
   position: absolute;
   left: 50%;
   top: 18%;
-  width: 70%;
-  height: 34%;
-  transform: translateX(-50%);
-  background:
-    radial-gradient(circle at 30% 40%, #fff 0 32%, transparent 34%),
-    radial-gradient(circle at 65% 55%, #fff 0 30%, transparent 32%),
-    radial-gradient(circle at 50% 25%, #f3f8ff 0 26%, transparent 28%);
   pointer-events: none;
+  z-index: 2;
+}
+.snow-bits i {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #6f9bd6;
+  animation: snow-bit 0.55s ease-out forwards;
+}
+@keyframes snow-bit {
+  to {
+    transform: translate(var(--dx), var(--dy));
+    opacity: 0;
+  }
+}
+/* Q를 누르는 동안 차는 힘 게이지 */
+.charge {
+  position: absolute;
+  left: 50%;
+  top: -10px;
+  width: 44px;
+  height: 7px;
+  transform: translateX(-50%);
+  border: 2px solid var(--ink);
+  background: rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+.charge i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #8fd3ff, #ffd45a, #ff6a5a);
 }
 .pow {
   position: absolute;
@@ -1257,14 +1325,16 @@ input {
   top: -6px;
   transform: rotate(-12deg);
   font-family: var(--pixel);
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 700;
-  color: #c8402f;
+  color: #ffe14d;
   text-shadow:
-    2px 0 #fff,
-    -2px 0 #fff,
-    0 2px #fff,
-    0 -2px #fff;
+    2px 0 var(--ink),
+    -2px 0 var(--ink),
+    0 2px var(--ink),
+    0 -2px var(--ink),
+    2px 2px var(--ink);
+  z-index: 3;
   animation: emote-pop 0.25s ease-out;
   pointer-events: none;
 }
@@ -1272,7 +1342,7 @@ input {
   display: flex;
   justify-content: center;
   gap: 0.35rem;
-  margin: 0 auto 0.4rem;
+  margin: 0 auto -0.15rem;
 }
 .fx-bar button {
   border: 2px solid var(--ink);

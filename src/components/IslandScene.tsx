@@ -81,9 +81,15 @@ const EMOTES = ["❤️", "😭", "😂", "🎄"];
 const EMOTE_MS = 2200;
 const SPLAT_MS = 1500;
 const BALL_MS = 420;
-/** 눈덩이가 날아가는 거리(화면 픽셀) */
-const THROW_PX = 330;
-type Ball = { id: number; x: number; y: number; tx: number; ty: number; at: number; hit: string | null };
+/** Q를 누른 시간만큼 멀리 던진다: 살짝 누르면 가깝게, CHARGE_MS 이상 누르면 가장 멀리 (화면 픽셀) */
+const THROW_MIN_PX = 110;
+const THROW_MAX_PX = 560;
+const CHARGE_MS = 1000;
+/** 멀리 던질수록 오래 날아간다 */
+const flightMs = (px: number) => Math.round(260 + px * 0.75);
+/** 맞았을 때 튀는 눈 조각의 방향 (화면 픽셀) */
+const BITS: [number, number][] = [[-22, -18], [20, -22], [-28, 2], [26, -2], [-12, -30], [12, -32]];
+type Ball = { id: number; x: number; y: number; tx: number; ty: number; at: number; ms: number; hit: string | null };
 /** 이만큼(화면 픽셀) 굴리면 눈덩이가 다 자란다 */
 const ROLL_FULL_PX = 520;
 /** 이보다 작으면 눈사람이 되지 않는다 */
@@ -182,10 +188,13 @@ export default function IslandScene({
   const splats = useRef(new Map<string, number>());
   const balls = useRef<Ball[]>([]);
   const lastFx = useRef(0);
+  /** Q를 누르기 시작한 시각 (힘 모으는 중이 아니면 null) */
+  const charging = useRef<number | null>(null);
   // 눈사람: 굴리는 동안 걸은 거리, 세워 둔 눈사람들(이 화면에만 있고 새로고침하면 사라진다)
   const rolling = useRef<{ dist: number } | null>(null);
   const snowmen = useRef<Snowman[]>([]);
   const actRef = useRef<{
+    chargeStart: () => void;
     throwSnow: () => void;
     emote: (e: number) => void;
     toggleNear: () => void;
@@ -194,6 +203,7 @@ export default function IslandScene({
     jump: () => void;
     exit: () => void;
   }>({
+    chargeStart: () => {},
     throwSnow: () => {},
     emote: () => {},
     toggleNear: () => {},
@@ -260,10 +270,11 @@ export default function IslandScene({
   /** 눈덩이를 날리고, 날아가는 시간이 지나면 맞은 사람에게 눈 범벅을 남긴다 */
   function launch(m: Extract<FxPayload, { kind: "snow" }>) {
     const t = performance.now();
-    balls.current.push({ id: t + Math.random(), x: m.x, y: m.y, tx: m.tx, ty: m.ty, at: t, hit: m.hit });
+    const ms = m.ms ?? BALL_MS;
+    balls.current.push({ id: t + Math.random(), x: m.x, y: m.y, tx: m.tx, ty: m.ty, at: t, ms, hit: m.hit });
     if (!m.hit) return;
-    splats.current.set(m.hit, t + BALL_MS);
-    if (npc && m.hit === `npc-${room}`) bubbles.current.set(npc.name, { body: "앗, 차가워! ❄️", at: t + BALL_MS });
+    splats.current.set(m.hit, t + ms);
+    if (npc && m.hit === `npc-${room}`) bubbles.current.set(npc.name, { body: "앗, 차가워! ❄️", at: t + ms });
   }
   const launchRef = useRef(launch);
   launchRef.current = launch;
@@ -326,7 +337,8 @@ export default function IslandScene({
         return;
       }
       if (e.code === "KeyQ") {
-        if (!e.repeat) actRef.current.throwSnow();
+        // 누르고 있는 동안 힘을 모으고, 떼면 던진다
+        if (!e.repeat) actRef.current.chargeStart();
         return;
       }
       if (e.code === "KeyC") {
@@ -350,12 +362,14 @@ export default function IslandScene({
     };
     const up = (e: KeyboardEvent) => {
       if (e.code === "KeyE") actRef.current.rollEnd();
+      else if (e.code === "KeyQ") actRef.current.throwSnow();
       else if (e.key === "Meta") keys.current.clear(); // macOS는 Cmd를 누른 동안 keyup을 안 보냄
       else if (MOVE_KEYS[e.code]) keys.current.delete(MOVE_KEYS[e.code]);
     };
     const blur = () => {
       keys.current.clear();
       rolling.current = null;
+      charging.current = null;
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -487,6 +501,11 @@ export default function IslandScene({
   const walkFrame = (1 + (Math.floor(now / 210) % 2)) as 1 | 2;
   // 노엘·물범은 가끔 눈을 깜빡인다
   const idleFrame = (Math.floor(now / 180) % 22 === 0 ? 2 : Math.floor(now / 700) % 2) as 0 | 1 | 2;
+  /** 눈덩이에 막 맞은 사람인지 (맞은 뒤 SPLAT_MS 동안) */
+  const hitNow = (key: string) => {
+    const at = splats.current.get(key);
+    return at !== undefined && now >= at && now - at < SPLAT_MS;
+  };
   const bubbleFor = (name: string) => {
     const b = bubbles.current.get(name);
     if (!b || now < b.at - 1500 || now - Math.max(b.at, 0) > BUBBLE_MS) return null;
@@ -589,12 +608,19 @@ export default function IslandScene({
     goInside(true, { x: 0.5, y: 0.82 });
   };
   const leaveLodge = () => goInside(false, exitPos.current);
-  // 눈덩이: 보는 방향으로 날아가 그 줄에 있는 가장 가까운 사람(노엘 포함)을 맞힌다. 맞았는지는 던진 쪽이 정해 알린다.
+  // 눈덩이: 보는 방향으로 날아가 그 줄에 있는 가장 가까운 사람(섬지기 포함)을 맞힌다. 맞았는지는 던진 쪽이 정해 알린다.
   actRef.current = {
+    chargeStart: () => {
+      if (me && charging.current === null && performance.now() - lastFx.current >= 550) charging.current = performance.now();
+    },
     throwSnow: () => {
+      const start = charging.current;
+      charging.current = null;
       const t = performance.now();
-      if (!me || t - lastFx.current < 550) return;
+      if (!me || start === null) return;
       lastFx.current = t;
+      const power = Math.min(1, (t - start) / CHARGE_MS);
+      const reach = THROW_MIN_PX + (THROW_MAX_PX - THROW_MIN_PX) * power;
       const s = meState.current;
       const H = dims.h * view.k;
       let hit: Actor | null = null;
@@ -602,17 +628,19 @@ export default function IslandScene({
         if (a.mine) continue;
         const dx = (a.x - s.x) * dims.w * s.dir;
         const dy = Math.abs((a.y - s.y) * H);
-        if (dx > 8 && dx < THROW_PX && dy < 30 && (!hit || dx < (hit.x - s.x) * dims.w * s.dir)) hit = a;
+        if (dx > 8 && dx < reach && dy < 30 && (!hit || dx < (hit.x - s.x) * dims.w * s.dir)) hit = a;
       }
+      const tx = hit ? hit.x : Math.min(0.98, Math.max(0.02, s.x + (s.dir * reach) / dims.w));
       const m: FxPayload = {
         kind: "snow",
         key: sessionKey,
         room,
         x: s.x,
         y: s.y,
-        tx: hit ? hit.x : Math.min(0.98, Math.max(0.02, s.x + (s.dir * THROW_PX) / dims.w)),
+        tx,
         ty: hit ? hit.y : s.y,
         hit: hit ? hit.key : null,
+        ms: flightMs(Math.abs(tx - s.x) * dims.w),
       };
       launch(m);
       sendFx(m);
@@ -882,17 +910,24 @@ export default function IslandScene({
                 </div>
               ) : null;
             })()}
-            {(() => {
-              const at = splats.current.get(a.key);
-              return at !== undefined && now >= at && now - at < SPLAT_MS ? (
-                <>
-                  <div className="splat" aria-hidden />
-                  <div className="pow" aria-hidden>
-                    퍽!
-                  </div>
-                </>
-              ) : null;
-            })()}
+            {hitNow(a.key) && (
+              <>
+                <div className="splat" aria-hidden />
+                <div className="snow-bits" aria-hidden>
+                  {BITS.map(([dx, dy], i) => (
+                    <i key={i} style={{ ["--dx" as string]: `${dx}px`, ["--dy" as string]: `${dy}px` }} />
+                  ))}
+                </div>
+                <div className="pow" aria-hidden>
+                  퍽!
+                </div>
+              </>
+            )}
+            {a.mine && charging.current !== null && (
+              <div className="charge" aria-hidden>
+                <i style={{ width: `${Math.min(1, (now - charging.current) / CHARGE_MS) * 100}%` }} />
+              </div>
+            )}
             {a.npc && npcBusy && <div className="say say-noel">…</div>}
             <img
               alt=""
@@ -903,7 +938,7 @@ export default function IslandScene({
                     : TEAM.npc(room, idleFrame).src
                   : TEAM.avatar(a.seed, a.moving ? walkFrame : 0).src
               }
-              className={`sprite ${a.moving ? "walk" : ""} ${a.npc ? (isHub ? "sprite-noel" : "sprite-npc") : ""}`}
+              className={`sprite ${a.moving ? "walk" : ""} ${a.npc ? (isHub ? "sprite-noel" : "sprite-npc") : ""} ${hitNow(a.key) ? "frozen" : ""}`}
               style={{ transform: `scaleX(${a.dir})` }}
               draggable={false}
             />
@@ -923,8 +958,8 @@ export default function IslandScene({
       })}
 
       {/* 날아가는 눈덩이 */}
-      {(balls.current = balls.current.filter((b) => now - b.at < BALL_MS)).map((b) => {
-        const f = Math.min(1, (now - b.at) / BALL_MS);
+      {(balls.current = balls.current.filter((b) => now - b.at < b.ms)).map((b) => {
+        const f = Math.min(1, (now - b.at) / b.ms);
         return (
           <div
             key={b.id}
@@ -932,7 +967,7 @@ export default function IslandScene({
             aria-hidden
             style={{
               left: `${(b.x + (b.tx - b.x) * f) * 100}%`,
-              top: `calc(${sy(b.y + (b.ty - b.y) * f) * 100}% - ${34 + Math.sin(Math.PI * f) * 34}px)`,
+              top: `calc(${sy(b.y + (b.ty - b.y) * f) * 100}% - ${34 + Math.sin(Math.PI * f) * 34 * (b.ms / BALL_MS)}px)`,
               zIndex: 1500,
             }}
           />
@@ -1061,9 +1096,34 @@ export default function IslandScene({
 
       {/* 대화 기록 + 입력 */}
       <div data-ui className="scene-bottom">
+        <div className="chatlog">
+          {log.length === 0 ? (
+            <div className="text-white/50">
+              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. F 상호작용 · Space 점프 · Q 눈덩이(오래 누를수록 멀리) · E를 누른 채 걸으면 눈사람 · 1~4 감정 표현. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
+            </div>
+          ) : (
+            log.map((m) => (
+              <div key={m.id} className={`truncate ${m.to ? "text-pink-200" : ""}`}>
+                {m.to && "🤫 "}
+                <b className={!m.resident_id && isNpcName(m.nickname) ? "text-amber-300" : m.to ? "text-pink-300" : "text-sky-200"}>
+                  {m.nickname}
+                </b>
+                : {m.body}
+              </div>
+            ))
+          )}
+        </div>
+        {/* 몸짓 버튼은 입력창 바로 위 */}
         {me && (
           <div className="fx-bar">
-            <button type="button" onClick={() => actRef.current.throwSnow()} title="눈덩이 던지기 (Q)">
+            <button
+              type="button"
+              // 누르고 있다가 떼면 던진다. 오래 누를수록 멀리 간다.
+              onPointerDown={() => actRef.current.chargeStart()}
+              onPointerUp={() => actRef.current.throwSnow()}
+              onPointerCancel={() => (charging.current = null)}
+              title="눈덩이 던지기 (Q를 누르고 있다가 떼기, 오래 누를수록 멀리)"
+            >
               ❄️ <small>Q</small>
             </button>
             <button
@@ -1081,23 +1141,6 @@ export default function IslandScene({
             ))}
           </div>
         )}
-        <div className="chatlog">
-          {log.length === 0 ? (
-            <div className="text-white/50">
-              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. F 상호작용 · Space 점프 · Q 눈덩이 · E를 누른 채 걸으면 눈사람 · 1~4 감정 표현. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
-            </div>
-          ) : (
-            log.map((m) => (
-              <div key={m.id} className={`truncate ${m.to ? "text-pink-200" : ""}`}>
-                {m.to && "🤫 "}
-                <b className={!m.resident_id && isNpcName(m.nickname) ? "text-amber-300" : m.to ? "text-pink-300" : "text-sky-200"}>
-                  {m.nickname}
-                </b>
-                : {m.body}
-              </div>
-            ))
-          )}
-        </div>
         {me ? (
           <form
             className={`chat-input ${nearOn ? "chat-near" : ""}`}

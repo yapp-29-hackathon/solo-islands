@@ -56,7 +56,7 @@ export type MovePayload = {
 /** 광장의 짧은 몸짓: 감정 표현(머리 위 이모지), 눈덩이 던지기, 눈사람 세우기. DB에 남기지 않는다. */
 export type FxPayload =
   | { kind: "emote"; key: string; room: string; emote: number }
-  | { kind: "snow"; key: string; room: string; x: number; y: number; tx: number; ty: number; hit: string | null }
+  | { kind: "snow"; key: string; room: string; x: number; y: number; tx: number; ty: number; hit: string | null; ms?: number }
   | { kind: "snowman"; key: string; room: string; x: number; y: number; size: number; nickname: string };
 
 /** 남이 보낸 몸짓은 모양과 범위를 다시 맞춘다. 이상하면 버린다. */
@@ -75,7 +75,9 @@ export function cleanFx(v: unknown): FxPayload | null {
   if (o.kind === "snow") {
     const [x, y, tx, ty] = [num(o.x), num(o.y), num(o.tx), num(o.ty)];
     if (x === null || y === null || tx === null || ty === null) return null;
-    return { kind: "snow", key, room, x, y, tx, ty, hit: str(o.hit) };
+    // 날아가는 시간(멀리 던질수록 길다). 없으면 기본값을 쓴다.
+    const ms = typeof o.ms === "number" && Number.isFinite(o.ms) ? Math.min(1000, Math.max(200, o.ms)) : undefined;
+    return { kind: "snow", key, room, x, y, tx, ty, hit: str(o.hit), ...(ms !== undefined && { ms }) };
   }
   if (o.kind === "snowman") {
     const [x, y] = [num(o.x), num(o.y)];
