@@ -85,6 +85,13 @@ const FORTUNES = [
 ];
 const GIFTS = ["🧦 털양말이 나왔다!", "🍫 초콜릿 한 상자!", "🧸 곰인형이 안아 줬다", "📮 '잘 버텼어' 쪽지", "🍗 치킨 쿠폰!", "🎧 캐럴 없는 플레이리스트"];
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+/** 크리스마스섬의 YAPP 친구들에게 인사하면 나오는 말 (내 말풍선으로 뜬다) */
+const YAPP_LINES = [
+  "🐥 얍! 메리 솔로 크리스마스!",
+  "💻 YAPP 친구들: 마감 전까지 커밋 한 번만 더!",
+  "🎅 YAPP 친구들: 오늘 밤 산타는 노트북으로 일해요.",
+  "🦌 YAPP 친구들: 솔로여도 같이 있으면 덜 추워요!",
+];
 type Bubble = { body: string; at: number; near?: boolean };
 /** 숫자 1~4로 띄우는 감정 표현 */
 const EMOTES = ["❤️", "😭", "😂", "🎄"];
@@ -952,6 +959,15 @@ export default function IslandScene({
         { s: TEAM.board(), x: 0.67, y: 0.5, solid: { w: 0.85, d: 0.18 } },
         { s: TEAM.snowman(), x: 0.68, y: 0.63, solid: { w: 0.8, d: 0.5 }, act: { label: "눈사람 쓰다듬기", run: () => say("⛄ 같이 대피해 줘서 고마워!") } },
         { s: TEAM.mailbox(), x: 0.36, y: 0.6, solid: { w: 0.6, d: 0.4 } },
+        // YAPP 얍커톤 캐릭터 셋이 노트북을 들고 서 있다
+        ...([0, 1, 2] as const).map((i): Prop => ({
+          s: TEAM.yapp(i),
+          x: 0.44 + i * 0.06,
+          y: i === 1 ? 0.7 : 0.69,
+          // 셋이 번갈아 살짝 들썩인다
+          dy: Math.floor(now / 400 + i) % 2,
+          act: { label: "YAPP 친구들에게 인사하기", run: () => say(pick(YAPP_LINES)) },
+        })),
       ]
     : [
         ...common,

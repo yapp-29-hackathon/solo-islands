@@ -735,6 +735,66 @@ function fromCanvas(key: string, make: () => HTMLCanvasElement): Sprite {
   return hit;
 }
 
+type Rect = (c: string, x: number, y: number, w?: number, h?: number) => void;
+/** YAPP 얍커톤 캐릭터 셋(파랑 안경·주황·노랑)을 픽셀로 다시 그린 것: 산타 모자에 뿔, 산타 옷, 노트북 */
+function drawYapp(i: 0 | 1 | 2) {
+  const body = ["#4f9bf0", "#f59a3c", "#f6d95a"][i];
+  const shade = ["#3a7fd0", "#d97f26", "#dcbc3c"][i];
+  const eye = ["#f6d95a", "#ffffff", "#8a63d2"][i];
+  const beak = ["#f2c23a", "#f6c23a", "#8a63d2"][i];
+  return art.outline(
+    art.mk(20, 24, (R: Rect) => {
+      // 뿔
+      R("#7a5232", 2, 3, 2, 4);
+      R("#7a5232", 1, 2, 1, 2);
+      R("#7a5232", 16, 3, 2, 4);
+      R("#7a5232", 18, 2, 1, 2);
+      // 산타 모자와 방울
+      R("#d8343a", 6, 2, 8, 2);
+      R("#d8343a", 4, 4, 12, 4);
+      R("#b02630", 4, 7, 12, 1);
+      R("#ffffff", 13, 0, 3, 3);
+      R("#ffffff", 4, 8, 12, 1);
+      R("#ffffff", 3, 9, 14, 1);
+      // 동그란 몸
+      R(body, 3, 10, 14, 7);
+      R(shade, 3, 15, 14, 1);
+      R(body, 4, 17, 12, 1);
+      // 눈 (파랑은 동그란 안경)
+      if (i === 0) {
+        for (const x of [5, 11]) {
+          R("#232030", x, 11, 4, 1);
+          R("#232030", x, 14, 4, 1);
+          R("#232030", x, 11, 1, 4);
+          R("#232030", x + 3, 11, 1, 4);
+          R(eye, x + 1, 12, 2, 2);
+        }
+        R("#232030", 9, 12, 2, 1);
+      } else {
+        R(eye, 6, 12, 2, 2);
+        R(eye, 12, 12, 2, 2);
+      }
+      // 부리
+      R(beak, 9, 14, 2, 2);
+      // 산타 옷: 흰 털, 빨간 옷, 검은 벨트와 금색 버클
+      R("#ffffff", 3, 17, 14, 1);
+      R("#d8343a", 3, 18, 14, 3);
+      R("#d8343a", 4, 21, 12, 1);
+      R("#232030", 3, 20, 14, 1);
+      R("#f2c23a", 9, 20, 2, 1);
+      R("#ffffff", 4, 22, 12, 1);
+      R("#e4e0ee", 5, 23, 3, 1);
+      R("#e4e0ee", 12, 23, 3, 1);
+      // 노트북 (뒷면이 보인다)
+      R("#c3c7d3", 6, 16, 8, 5);
+      R("#e9ebf1", 6, 16, 8, 1);
+      R("#ffffff", 9, 18, 2, 1);
+      R(body, 5, 18, 1, 2);
+      R(body, 14, 18, 1, 2);
+    }),
+  );
+}
+
 /** 광장 그림. 소품은 팀원 버전과 같은 그림이고, 주민·섬지기·노엘은 같은 몸에 파츠를 겹쳐 그리는 2등신 캐릭터다(character.ts). 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
 export const TEAM = {
   /** 주민: 생김새 번호(look)마다 머리·표정·옷·소품이 다르다. frame 0 서 있기, 1·2 걷기 */
@@ -766,4 +826,6 @@ export const TEAM = {
   board: () => fromCanvas("board", art.board),
   booth: () => fromCanvas("booth", art.booth),
   fence: () => fromCanvas("fence", art.fence),
+  /** YAPP 얍커톤 캐릭터(0 파랑 안경, 1 주황, 2 노랑) */
+  yapp: (i: 0 | 1 | 2) => fromCanvas(`yapp-${i}`, () => drawYapp(i)),
 };
