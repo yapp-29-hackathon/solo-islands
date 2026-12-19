@@ -788,12 +788,19 @@ input {
     opacity: 0;
   }
 }
+/* 카드 위 그림(.island-hero)보다 위에 오도록 z-index를 주고, 어느 배경에서도 보이게 네모 버튼으로 그린다 */
 .island-close {
   position: absolute;
-  right: 0.5rem;
-  top: 0.25rem;
-  padding: 0.25rem 0.5rem;
-  font-size: 1.6rem;
+  z-index: 5;
+  right: 0.4rem;
+  top: 0.4rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid var(--ink);
+  background: var(--navy);
+  font-size: 1.4rem;
   line-height: 1;
   color: var(--ivory);
 }

@@ -259,28 +259,43 @@ const LANDMARK_DRAW: Record<string, () => Sprite> = {
     p.r(0, 31, 20, 1, SNOW_SHADE);
     return p.outlined(20, 32);
   },
-  // 돈없섬: 금이 간 텅 빈 돼지 저금통
+  // 돈없섬: 금이 간 텅 빈 돼지 저금통 (앞에서 본 얼굴: 두 귀, 두 눈, 콧구멍 둘인 큰 코)
   doneops() {
     const p = new Pixels();
     const body = "#f4a6c0";
     const dark = "#e58aa8";
-    p.r(6, 2, 3, 3, dark);
-    p.r(6, 4, 10, 1, body);
-    p.r(4, 5, 14, 9, body);
-    p.r(3, 7, 16, 5, body);
-    p.r(18, 8, 3, 4, dark);
-    p.r(20, 9, 1, 1, INK);
-    p.r(15, 7, 1, 1, INK);
-    p.r(6, 14, 2, 3, dark);
-    p.r(13, 14, 2, 3, dark);
-    p.r(9, 4, 4, 1, INK);
-    p.r(2, 8, 1, 2, dark);
-    p.r(10, 6, 1, 2, "#c96a8c");
-    p.r(11, 8, 1, 2, "#c96a8c");
-    p.r(10, 10, 1, 2, "#c96a8c");
-    p.r(5, 9, 3, 2, SNOW);
-    p.r(3, 17, 16, 1, SNOW_SHADE);
-    return p.outlined(22, 18);
+    const deep = "#c96a8c";
+    // 귀
+    p.r(4, 1, 4, 3, dark);
+    p.r(5, 2, 2, 2, deep);
+    p.r(16, 1, 4, 3, dark);
+    p.r(17, 2, 2, 2, deep);
+    // 몸
+    p.r(5, 3, 14, 1, body);
+    p.r(3, 4, 18, 11, body);
+    p.r(2, 6, 20, 7, body);
+    p.r(5, 15, 14, 1, body);
+    // 동전 구멍
+    p.r(10, 4, 4, 1, INK);
+    // 눈
+    p.r(7, 7, 2, 2, INK);
+    p.r(15, 7, 2, 2, INK);
+    p.r(7, 7, 1, 1, SNOW);
+    p.r(15, 7, 1, 1, SNOW);
+    // 코와 콧구멍
+    p.r(8, 10, 8, 4, dark);
+    p.r(10, 11, 1, 2, deep);
+    p.r(13, 11, 1, 2, deep);
+    // 금 간 자리, 꼬리, 다리
+    p.r(19, 5, 1, 2, deep);
+    p.r(20, 7, 1, 2, deep);
+    p.r(19, 9, 1, 1, deep);
+    p.r(22, 9, 1, 1, dark);
+    p.r(23, 8, 1, 1, dark);
+    p.r(5, 16, 3, 2, dark);
+    p.r(16, 16, 3, 2, dark);
+    p.r(3, 18, 18, 1, SNOW_SHADE);
+    return p.outlined(24, 19);
   },
   // 안나가섬: 이불 밖은 위험해
   annaga() {

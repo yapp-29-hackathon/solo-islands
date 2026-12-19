@@ -384,8 +384,12 @@ function makeLandmark(id: string) {
       add(G.ball, LM.pinkDark, [0.06, 0.07, 0.06], [0.2, 0, 0.19]);
       for (const x of [-0.1, 0.1]) for (const y of [-0.07, 0.07]) add(G.box, LM.pinkDark, [0.05, 0.05, 0.08], [x, y, 0]);
       add(G.box, LM.ink, [0.1, 0.02, 0.02], [0, 0, 0.32]);
-      add(G.cone, LM.pinkDark, [0.04, 0.04, 0.04], [0.1, 0.08, 0.28]);
-      add(G.cone, LM.pinkDark, [0.04, 0.04, 0.04], [0.1, -0.08, 0.28]);
+      // 귀는 크게, 눈·콧구멍·꼬리를 달아 돼지로 읽히게 한다
+      add(G.cone, LM.pinkDark, [0.06, 0.06, 0.07], [0.09, 0.09, 0.3]);
+      add(G.cone, LM.pinkDark, [0.06, 0.06, 0.07], [0.09, -0.09, 0.3]);
+      for (const y of [-0.07, 0.07]) add(G.ball, LM.ink, [0.02, 0.02, 0.02], [0.17, y, 0.26]);
+      for (const y of [-0.025, 0.025]) add(G.ball, LM.ink, [0.012, 0.012, 0.012], [0.255, y, 0.19]);
+      add(G.ball, LM.pinkDark, [0.03, 0.03, 0.03], [-0.21, 0, 0.23]);
       break;
     case "annaga": // 이불 덮인 침대
       add(G.box, M.wood, [0.42, 0.24, 0.07], [0, 0, 0.03]);
