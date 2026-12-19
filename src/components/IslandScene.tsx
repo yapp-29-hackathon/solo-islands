@@ -58,6 +58,20 @@ const BALL_MS = 420;
 /** 눈덩이가 날아가는 거리(화면 픽셀) */
 const THROW_PX = 330;
 type Ball = { id: number; x: number; y: number; tx: number; ty: number; at: number; hit: string | null };
+/** 이만큼(화면 픽셀) 굴리면 눈덩이가 다 자란다 */
+const ROLL_FULL_PX = 520;
+/** 이보다 작으면 눈사람이 되지 않는다 */
+const ROLL_MIN = 0.15;
+/** 한 섬에 남는 눈사람 수. 넘치면 오래된 것부터 녹는다. */
+const SNOWMAN_MAX = 12;
+type Snowman = { id: number; room: string; x: number; y: number; size: number; nickname: string; at: number };
+type SnowmanFx = Extract<FxPayload, { kind: "snowman" }>;
+function pushSnowman(list: Snowman[], m: SnowmanFx): Snowman[] {
+  const t = performance.now();
+  const next = [...list, { id: t + Math.random(), room: m.room, x: m.x, y: m.y, size: m.size, nickname: m.nickname, at: t }];
+  const here = next.filter((s) => s.room === m.room);
+  return here.length > SNOWMAN_MAX ? next.filter((s) => s !== here[0]) : next;
+}
 /** 이만큼(화면 픽셀) 안에 있으면 '가까이 있는 사람' */
 const NEAR_PX = 170;
 
@@ -142,10 +156,21 @@ export default function IslandScene({
   const splats = useRef(new Map<string, number>());
   const balls = useRef<Ball[]>([]);
   const lastFx = useRef(0);
-  const actRef = useRef<{ throwSnow: () => void; emote: (e: number) => void; toggleNear: () => void }>({
+  // 눈사람: 굴리는 동안 걸은 거리, 세워 둔 눈사람들(이 화면에만 있고 새로고침하면 사라진다)
+  const rolling = useRef<{ dist: number } | null>(null);
+  const snowmen = useRef<Snowman[]>([]);
+  const actRef = useRef<{
+    throwSnow: () => void;
+    emote: (e: number) => void;
+    toggleNear: () => void;
+    rollStart: () => void;
+    rollEnd: () => void;
+  }>({
     throwSnow: () => {},
     emote: () => {},
     toggleNear: () => {},
+    rollStart: () => {},
+    rollEnd: () => {},
   });
   const remotes = useRef(new Map<string, Remote>());
   const bubbles = useRef(new Map<string, Bubble>());
@@ -201,6 +226,7 @@ export default function IslandScene({
     fxBus.current = (m) => {
       if (m.room !== room || m.key === sessionKey) return;
       if (m.kind === "emote") emotes.current.set(m.key, { e: m.emote, at: performance.now() });
+      else if (m.kind === "snowman") snowmen.current = pushSnowman(snowmen.current, m);
       else launchRef.current(m);
     };
     return () => {
@@ -248,6 +274,10 @@ export default function IslandScene({
         actRef.current.toggleNear();
         return;
       }
+      if (e.code === "KeyE") {
+        if (!e.repeat) actRef.current.rollStart();
+        return;
+      }
       const digit = /^Digit([1-4])$/.exec(e.code);
       if (digit) {
         actRef.current.emote(Number(digit[1]) - 1);
@@ -260,10 +290,14 @@ export default function IslandScene({
       }
     };
     const up = (e: KeyboardEvent) => {
-      if (e.key === "Meta") keys.current.clear(); // macOS는 Cmd를 누른 동안 keyup을 안 보냄
+      if (e.code === "KeyE") actRef.current.rollEnd();
+      else if (e.key === "Meta") keys.current.clear(); // macOS는 Cmd를 누른 동안 keyup을 안 보냄
       else if (MOVE_KEYS[e.code]) keys.current.delete(MOVE_KEYS[e.code]);
     };
-    const blur = () => keys.current.clear();
+    const blur = () => {
+      keys.current.clear();
+      rolling.current = null;
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
@@ -332,6 +366,8 @@ export default function IslandScene({
             target.current = null;
           }
         }
+        // 눈덩이를 굴리는 중이면 실제로 걸은 만큼 커진다
+        if (rolling.current) rolling.current.dist += Math.hypot((c.x - s.x) * W, (c.y - s.y) * H);
         s.x = c.x;
         s.y = c.y;
         if (vx) s.dir = vx > 0 ? 1 : -1;
@@ -408,6 +444,11 @@ export default function IslandScene({
         .map((u) => u.key)
     : [];
   const nearOn = nearMode && nearKeys.length > 0;
+  // 굴리는 눈덩이는 내 발 앞에 있다
+  const ballAt = () => {
+    const s = meState.current;
+    return clampToFloor(s.x + (s.dir * 24) / dims.w, s.y + 0.002);
+  };
   const mySeed = look ?? hash(sessionKey) % 9973;
 
   type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; npc?: boolean };
@@ -485,6 +526,24 @@ export default function IslandScene({
     // 가까이 있는 사람이 있을 때만 켜고 끈다
     toggleNear: () => {
       if (nearKeys.length > 0) setNearMode(!nearOn);
+    },
+    rollStart: () => {
+      if (me && !rolling.current) rolling.current = { dist: 0 };
+    },
+    // 굴리던 눈덩이를 그 자리에 세운다. 너무 작으면 눈사람이 되지 않는다.
+    rollEnd: () => {
+      const r = rolling.current;
+      rolling.current = null;
+      if (!me || !r) return;
+      const size = Math.min(1, r.dist / ROLL_FULL_PX);
+      if (size < ROLL_MIN) {
+        bubbles.current.set(me.nickname, { body: "눈이 모자라요… E를 누른 채 더 걸어 봐요 ⛄", at: performance.now() });
+        return;
+      }
+      const p = ballAt();
+      const m: SnowmanFx = { kind: "snowman", key: sessionKey, room, x: p.x, y: p.y, size, nickname: me.nickname };
+      snowmen.current = pushSnowman(snowmen.current, m);
+      sendFx(m);
     },
   };
 
@@ -707,6 +766,49 @@ export default function IslandScene({
         );
       })}
 
+      {/* 세워 둔 눈사람 */}
+      {snowmen.current
+        .filter((m) => m.room === room)
+        .map((m) => {
+          const s = TEAM.snowman();
+          const k = 0.6 + 0.8 * m.size;
+          return (
+            <div
+              key={m.id}
+              className="scene-prop made-snowman"
+              style={{
+                left: `${m.x * 100}%`,
+                top: `${sy(m.y) * 100}%`,
+                width: `calc(var(--t) * ${(s.w * k).toFixed(1)})`,
+                zIndex: Math.round(m.y * 1000),
+              }}
+            >
+              <img alt="" src={s.src} draggable={false} style={{ aspectRatio: `${s.w} / ${s.h}` }} />
+              {now - m.at < 6000 && <span className="sm-tag">{m.nickname}님의 눈사람</span>}
+            </div>
+          );
+        })}
+
+      {/* 굴리는 중인 눈덩이 */}
+      {rolling.current &&
+        me &&
+        (() => {
+          const p = ballAt();
+          const size = Math.min(1, rolling.current.dist / ROLL_FULL_PX);
+          return (
+            <div
+              className="rollball"
+              aria-hidden
+              style={{
+                left: `${p.x * 100}%`,
+                top: `${sy(p.y) * 100}%`,
+                width: `calc(var(--t) * ${(4 + 10 * size).toFixed(1)})`,
+                zIndex: Math.round(p.y * 1000) + 2,
+              }}
+            />
+          );
+        })()}
+
       {/* 위 막대 */}
       <div data-ui className="scene-top">
         <div className="scene-title">
@@ -778,6 +880,14 @@ export default function IslandScene({
             <button type="button" onClick={() => actRef.current.throwSnow()} title="눈덩이 던지기 (스페이스)">
               ❄️ <small>Space</small>
             </button>
+            <button
+              type="button"
+              className={rolling.current ? "on" : ""}
+              onClick={() => (rolling.current ? actRef.current.rollEnd() : actRef.current.rollStart())}
+              title="눈사람 만들기 (E를 누른 채 걷다가 떼기)"
+            >
+              {rolling.current ? "⛄ 여기에 세우기" : <>⛄ <small>E</small></>}
+            </button>
             {EMOTES.map((em, i) => (
               <button key={em} type="button" onClick={() => actRef.current.emote(i)} title={`감정 표현 (${i + 1})`}>
                 {em} <small>{i + 1}</small>
@@ -788,7 +898,7 @@ export default function IslandScene({
         <div className="chatlog">
           {log.length === 0 ? (
             <div className="text-white/50">
-              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
+              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. E를 누른 채 걸으면 눈사람을 만들 수 있어요. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
             </div>
           ) : (
             log.map((m) => (

@@ -1175,6 +1175,41 @@ input {
     opacity: 0;
   }
 }
+.made-snowman img {
+  transform-origin: 50% 100%;
+  animation: snowman-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes snowman-pop {
+  from {
+    transform: scale(0.2, 0.1);
+  }
+}
+.sm-tag {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 2px;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 0 6px;
+  color: #fff;
+  background: rgba(11, 18, 48, 0.78);
+}
+.rollball {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -100%);
+  background: radial-gradient(circle at 35% 30%, #fff 0 40%, #e3eefc 65%, #b4c9ea 100%);
+  border: 2px solid #8fb4e8;
+  box-shadow: 0 3px 0 rgba(11, 18, 48, 0.18);
+  pointer-events: none;
+}
+.fx-bar button.on {
+  background: #ffd76a;
+}
 .snowball {
   position: absolute;
   width: 12px;
