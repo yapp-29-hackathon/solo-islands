@@ -1233,8 +1233,14 @@ input {
   transform: translate(1px, 1px);
   box-shadow: 1px 1px 0 var(--ink);
 }
+.near-toggle small {
+  font-family: var(--pixel);
+  font-size: 0.6rem;
+  opacity: 0.6;
+}
 @media (max-width: 640px) {
-  .fx-bar button small {
+  .fx-bar button small,
+  .near-toggle small {
     display: none;
   }
 }

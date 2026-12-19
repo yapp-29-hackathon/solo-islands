@@ -135,7 +135,11 @@ export default function IslandScene({
   const splats = useRef(new Map<string, number>());
   const balls = useRef<Ball[]>([]);
   const lastFx = useRef(0);
-  const actRef = useRef<{ throwSnow: () => void; emote: (e: number) => void }>({ throwSnow: () => {}, emote: () => {} });
+  const actRef = useRef<{ throwSnow: () => void; emote: (e: number) => void; toggleNear: () => void }>({
+    throwSnow: () => {},
+    emote: () => {},
+    toggleNear: () => {},
+  });
   const remotes = useRef(new Map<string, Remote>());
   const bubbles = useRef(new Map<string, Bubble>());
   const seenIds = useRef(new Set<string>());
@@ -234,6 +238,10 @@ export default function IslandScene({
       if (e.code === "Space") {
         e.preventDefault();
         if (!e.repeat) actRef.current.throwSnow();
+        return;
+      }
+      if (e.code === "KeyC") {
+        actRef.current.toggleNear();
         return;
       }
       const digit = /^Digit([1-4])$/.exec(e.code);
@@ -469,6 +477,10 @@ export default function IslandScene({
       lastFx.current = t;
       emotes.current.set(sessionKey, { e, at: t });
       sendFx({ kind: "emote", key: sessionKey, room, emote: e });
+    },
+    // 가까이 있는 사람이 있을 때만 켜고 끈다
+    toggleNear: () => {
+      if (nearKeys.length > 0) setNearMode(!nearOn);
     },
   };
 
@@ -769,7 +781,7 @@ export default function IslandScene({
         <div className="chatlog">
           {log.length === 0 ? (
             <div className="text-white/50">
-              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. 다른 사람 가까이 가면 🤫 버튼으로 그 사람들끼리만 말할 수 있어요.
+              WASD·방향키로 움직이고(휴대폰은 화면을 눌러서), Enter로 말해요. 다른 사람 가까이 가면 🤫 버튼이나 C 키로 그 사람들끼리만 말할 수 있어요.
             </div>
           ) : (
             log.map((m) => (
@@ -801,10 +813,10 @@ export default function IslandScene({
                 type="button"
                 className={`near-toggle ${nearOn ? "on" : ""}`}
                 aria-pressed={nearOn}
-                title="가까이 있는 사람들끼리만 말하기"
+                title="가까이 있는 사람들끼리만 말하기 (C)"
                 onClick={() => setNearMode(!nearOn)}
               >
-                🤫 {nearKeys.length + 1}명
+                🤫 {nearKeys.length + 1}명 <small>C</small>
               </button>
             )}
             <input
