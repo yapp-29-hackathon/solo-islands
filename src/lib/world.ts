@@ -47,6 +47,8 @@ export type MovePayload = {
   moving: boolean;
   nickname: string;
   islandId: string | null;
+  /** 막 점프했을 때만 true */
+  jump?: boolean;
 };
 
 export type WorldHandlers = {
