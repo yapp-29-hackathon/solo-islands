@@ -985,7 +985,7 @@ export default function IslandScene({
         ...(landmark ? [{ s: landmark, x: 0.76, y: 0.59, k: 1.6, kind: "landmark", solid: { w: 0.8, d: 0.3 } } satisfies Prop] : []),
         { s: TEAM.snowman(), x: 0.63, y: 0.6, solid: { w: 0.8, d: 0.5 }, act: { label: "눈사람 쓰다듬기", run: () => say("⛄ 같이 대피해 줘서 고마워!") } },
         { s: TEAM.mailbox(), x: 0.38, y: 0.59, solid: { w: 0.6, d: 0.4 } },
-        { s: TEAM.bigTree(), x: 0.3, y: 0.57, k: 0.75, kind: "tree", solid: { w: 0.5, d: 0.22 }, act: { label: "트리에 방명록 남기기", run: openBoard } },
+        { s: TEAM.bigTree(), x: 0.3, y: 0.57, k: 1, kind: "tree", solid: { w: 0.5, d: 0.22 }, act: { label: "트리에 방명록 남기기", run: openBoard } },
         { s: TEAM.gifts(), x: 0.59, y: 0.55, act: { label: "선물 열기", run: () => say(pick(GIFTS)) } },
       ];
   const bigScale = view.k < 1 ? 0.66 : 1;
