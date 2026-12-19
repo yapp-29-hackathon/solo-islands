@@ -3,6 +3,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { calledNpc } from "@/lib/npcs";
 import { CHRISTMAS_ID, GROUPS, ISLANDS, ISLAND_BY_ID, SOLO_ISLANDS, islandColor } from "@/lib/islands";
 import {
   cleanLook,
@@ -39,7 +40,6 @@ type Phase = "intro" | "loading" | "card" | "map";
 /** 산타 썰매가 지구본 위를 날아 섬에 닿기까지 걸리는 시간 */
 const FLIGHT_MS = 2600;
 const ME_KEY = "solo.me.v1";
-const NOEL_NAME = "노엘";
 const LOOK_KEY = "solo-islands:look";
 
 function NoelBox({ text, className = "" }: { text: string; className?: string }) {
@@ -75,7 +75,7 @@ export default function App() {
   const [residents, setResidents] = useState<Resident[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const seenResidents = useRef(new Set<string>());
-  const noelBusyRef = useRef(false);
+  const npcBusyRef = useRef(false);
   const [presence, setPresence] = useState<PresenceUser[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -95,7 +95,7 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
-  const [noelBusy, setNoelBusy] = useState(false);
+  const [npcBusy, setNpcBusy] = useState(false);
   /** 직접 고른 캐릭터 생김새. null이면 접속 키로 정해진 기본 생김새 */
   const [look, setLook] = useState<number | null>(null);
   const sessionKey = useRef<string>("");
@@ -322,14 +322,14 @@ export default function App() {
     }
     setMessages((prev) => (prev.some((p) => p.id === saved.id) ? prev : [...prev, saved]));
 
-    // 노엘을 부르면 AI가 대답한다 (실패해도 내 말은 이미 보내졌으니 조용히 넘어감)
-    // 노엘은 크리스마스섬에만 있다
-    if (room !== CHRISTMAS_ID || !/노엘|noel/i.test(text) || noelBusyRef.current) return;
-    noelBusyRef.current = true;
-    setNoelBusy(true);
+    // 섬마다 사는 섬지기(NPC)를 부르면 AI가 그 섬 말투로 대답한다 (실패해도 내 말은 이미 보내졌으니 조용히 넘어감)
+    const npc = calledNpc(room, text);
+    if (!npc || npcBusyRef.current) return;
+    npcBusyRef.current = true;
+    setNpcBusy(true);
     try {
       const lines = [...messages.slice(-10), saved].map((m) => ({ nickname: m.nickname, body: m.body }));
-      const res = await fetch("/api/noel", {
+      const res = await fetch("/api/npc", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ room, lines }),
@@ -337,21 +337,21 @@ export default function App() {
       if (!res.ok) return;
       const out = (await res.json()) as { reply?: string };
       if (!out.reply) return;
-      const noel: ChatMessage = {
+      const reply: ChatMessage = {
         id: newId(),
         room,
         resident_id: null,
-        nickname: NOEL_NAME,
+        nickname: npc.name,
         island_id: null,
         body: clip(out.reply, 200),
         created_at: new Date().toISOString(),
       };
-      world.say(noel);
-      if (roomRef.current === noel.room) setMessages((prev) => [...prev, noel]);
+      world.say(reply);
+      if (roomRef.current === reply.room) setMessages((prev) => [...prev, reply]);
     } catch {
     } finally {
-      noelBusyRef.current = false;
-      setNoelBusy(false);
+      npcBusyRef.current = false;
+      setNpcBusy(false);
     }
   };
 
@@ -503,8 +503,7 @@ export default function App() {
             setLook(seed);
             localStorage.setItem(LOOK_KEY, String(seed));
           }}
-          noelName={NOEL_NAME}
-          noelBusy={noelBusy}
+          npcBusy={npcBusy}
           onSend={send}
           onSendNear={sendNear}
           sendMove={world.sendMove}

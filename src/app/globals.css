@@ -583,6 +583,11 @@ input {
   width: calc(var(--t) * 30);
   animation: noel-float 2.4s ease-in-out infinite;
 }
+/* 다른 섬 섬지기도 주민보다 조금 크고, 살짝 흔들린다 */
+.sprite.sprite-npc {
+  width: calc(var(--t) * 26);
+  animation: noel-float 2.8s ease-in-out infinite;
+}
 @keyframes noel-float {
   50% {
     translate: 0 -3px;

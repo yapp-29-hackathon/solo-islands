@@ -42,7 +42,7 @@ create policy "residents_insert" on public.residents
   for insert to anon, authenticated
   with check (
     char_length(nickname) between 1 and 40
-    and nickname <> '노엘'
+    and nickname not in ('노엘', '로빈', '김대리', '짠돌', '뭉치', '콩이', '엘리', '윤슬', '스텔라', '롤리', '덕심', '솔리', '늘보', '큐리')
     and char_length(coalesce(reason, '')) <= 200
     and char_length(coalesce(comment, '')) <= 200
     and island_id in (
@@ -54,13 +54,13 @@ create policy "residents_insert" on public.residents
 create policy "messages_read" on public.messages
   for select to anon, authenticated using (true);
 
--- 노엘의 말은 DB에 넣지 않으므로, 주민 없이 쓰거나 노엘 이름을 쓰는 글은 막는다
+-- 섬지기(노엘 등 NPC)의 말은 DB에 넣지 않으므로, 주민 없이 쓰거나 섬지기 이름을 쓰는 글은 막는다 (이름은 src/lib/npcs.ts와 같게)
 create policy "messages_insert" on public.messages
   for insert to anon, authenticated
   with check (
     resident_id is not null
     and char_length(nickname) between 1 and 40
-    and nickname <> '노엘'
+    and nickname not in ('노엘', '로빈', '김대리', '짠돌', '뭉치', '콩이', '엘리', '윤슬', '스텔라', '롤리', '덕심', '솔리', '늘보', '큐리')
     and room in (
       'christmas', 'muindo', 'bappeu', 'doneops', 'annaga', 'sosim', 'kkadarop', 'motij',
       'baraman', 'sseom', 'choeae', 'honja', 'gwichan', 'moreu'

@@ -778,9 +778,15 @@ function chibiLook(seed: number) {
   };
 }
 
+type ChibiLook = ReturnType<typeof chibiLook>;
+
 /** frame: 0 서 있기, 1·2 걷기. 옷과 목도리는 사람마다 다르다. */
 function drawChibi(seed: number, frame: 0 | 1 | 2) {
-  const L = chibiLook(seed);
+  return drawChibiLook(chibiLook(seed), frame);
+}
+
+/** 생김새를 직접 받아 그린다. blink면 눈을 감고, item이 있으면 오른손에 든다 (섬지기용). */
+function drawChibiLook(L: ChibiLook, frame: 0 | 1 | 2, opts: { blink?: boolean; item?: NpcItem } = {}) {
   const coat = L.coat;
   const scarf = L.scarf === coat ? shade(coat, -60) : L.scarf;
   const trim = L.trim === coat ? "#fdf6ee" : L.trim;
@@ -853,6 +859,10 @@ function drawChibi(seed: number, frame: 0 | 1 | 2) {
 
       // 큰 눈: 위는 짙은 눈꺼풀, 아래는 눈동자 색, 왼쪽 위에 반짝임
       for (const ex of [6, 12]) {
+        if (opts.blink) {
+          R(LINE, ex, hy + 9, 2, 1);
+          continue;
+        }
         R(LINE, ex, hy + 7, 2, 1);
         R(L.eye, ex, hy + 8, 2, 2);
         R(shade(L.eye, 60), ex, hy + 9, 2, 1);
@@ -970,8 +980,127 @@ function drawChibi(seed: number, frame: 0 | 1 | 2) {
       R(L.pants, 11, 23, 2, 2 - l2);
       R("#3a2a2a", 7, 24 - l1, 2, 1);
       R("#3a2a2a", 11, 24 - l2, 2, 1);
+      if (opts.item) drawItem(R, opts.item, top);
     }),
   );
+}
+
+/* ---------------- 섬지기 (섬마다 한 명) ---------------- */
+
+type NpcItem =
+  | "coconut"
+  | "laptop"
+  | "coin"
+  | "pillow"
+  | "note"
+  | "clipboard"
+  | "letter"
+  | "telescope"
+  | "ticket"
+  | "lightstick"
+  | "mug"
+  | "zzz"
+  | "magnifier";
+
+/** 오른손(그림 오른쪽 아래)에 드는 작은 물건 */
+function drawItem(R: RectFn, item: NpcItem, top: number) {
+  const y = top + 2;
+  switch (item) {
+    case "coconut":
+      R("#7a4a2a", 15, y, 4, 4);
+      R("#9a6a3a", 16, y, 2, 1);
+      R("#3a2a2a", 16, y + 1, 1, 1);
+      break;
+    case "laptop":
+      R("#9aa4b8", 14, y, 6, 4);
+      R("#5bc8f0", 15, y + 1, 4, 2);
+      R("#6a7488", 13, y + 4, 7, 1);
+      break;
+    case "coin":
+      R("#f0c24a", 15, y + 1, 4, 4);
+      R("#fff0a0", 16, y + 1, 1, 2);
+      R("#b08a2a", 17, y + 2, 1, 2);
+      break;
+    case "pillow":
+      R("#f2b8c6", 14, y, 6, 5);
+      R("#fdf6ee", 15, y + 1, 3, 1);
+      break;
+    case "note":
+      R("#fdf6ee", 15, y + 1, 4, 3);
+      R("#e86a8a", 16, y + 2, 2, 1);
+      break;
+    case "clipboard":
+      R("#8a6a4a", 14, y, 5, 6);
+      R("#fdf6ee", 15, y + 1, 3, 4);
+      R(LINE, 15, y + 2, 3, 1);
+      R(LINE, 15, y + 4, 2, 1);
+      R("#9aa4b8", 15, y - 1, 3, 1);
+      break;
+    case "letter":
+      R("#fdf6ee", 14, y + 1, 6, 4);
+      R("#c8a888", 14, y + 1, 6, 1);
+      R("#c8a888", 16, y + 2, 2, 1);
+      R("#d8323f", 16, y + 3, 2, 1);
+      break;
+    case "telescope":
+      R("#3f6a9a", 14, y + 1, 3, 2);
+      R("#5b8def", 16, y, 3, 2);
+      R("#f0c24a", 18, y - 1, 2, 2);
+      R("#8a5a34", 15, y + 3, 1, 3);
+      break;
+    case "ticket":
+      R("#ffd45a", 14, y + 1, 6, 3);
+      R("#d8323f", 16, y + 1, 1, 3);
+      break;
+    case "lightstick":
+      R("#3a3a4a", 16, y + 2, 1, 4);
+      R("#e8799e", 15, y - 2, 3, 4);
+      R("#ffd0e0", 16, y - 1, 1, 2);
+      break;
+    case "mug":
+      R("#fdf6ee", 15, y + 1, 3, 4);
+      R("#fdf6ee", 18, y + 2, 1, 2);
+      R("#8a5a34", 15, y + 1, 3, 1);
+      R("#ffffff", 16, y - 1, 1, 1);
+      break;
+    case "zzz":
+      R("#cfe8ff", 16, 0, 3, 1);
+      R("#cfe8ff", 17, 1, 1, 1);
+      R("#cfe8ff", 16, 2, 3, 1);
+      break;
+    case "magnifier":
+      R("#8a5a34", 15, y + 3, 1, 3);
+      R("#f0c24a", 14, y - 1, 4, 4);
+      R("#cfe8ff", 15, y, 2, 2);
+      break;
+  }
+}
+
+type NpcLookSpec = Partial<ChibiLook> & { item: NpcItem; sleepy?: boolean };
+
+/** 섬지기 생김새: 섬 컨셉이 보이게 옷·모자·들고 있는 물건을 정해 둔다 */
+const NPC_LOOKS: Record<string, NpcLookSpec> = {
+  muindo: { skin: "#cf9568", hair: "#6b4226", hairStyle: 0, outfit: 1, coat: "#e8a04a", scarf: "#2a7458", hat: 0, item: "coconut" },
+  bappeu: { skin: "#fbd5b0", hair: "#3b2b33", hairStyle: 0, bangs: 2, outfit: 3, coat: "#3a3a4a", scarf: "#5b8def", glasses: true, hat: 0, item: "laptop" },
+  doneops: { skin: "#ffe6cf", hair: "#a8683a", hairStyle: 5, outfit: 0, coat: "#9fd36a", scarf: "#f0d36a", hat: 1, acc: "#2a7458", item: "coin" },
+  annaga: { skin: "#ffe6cf", hair: "#e8799e", hairStyle: 2, outfit: 4, coat: "#f2b8c6", trim: "#fdf6ee", scarf: "#ffffff", hat: 3, acc: "#fdf6ee", item: "pillow" },
+  sosim: { skin: "#ffe6cf", hair: "#e2b558", hairStyle: 3, bangs: 0, outfit: 2, coat: "#fdf6ee", trim: "#5bb5c9", scarf: "#e86a8a", hat: 5, acc: "#e86a8a", item: "note" },
+  kkadarop: { skin: "#fbd5b0", hair: "#3b2b33", hairStyle: 1, bangs: 1, outfit: 3, coat: "#7a5ab8", scarf: "#ffffff", glasses: true, hat: 0, item: "clipboard" },
+  motij: { skin: "#eebd92", hair: "#4a6fc2", hairStyle: 4, outfit: 3, coat: "#3f6a9a", scarf: "#9a3a5a", hat: 1, acc: "#d8323f", item: "letter" },
+  baraman: { skin: "#ffe6cf", hair: "#9a7ad8", hairStyle: 1, bangs: 2, outfit: 4, coat: "#2a3a6a", trim: "#f0d36a", scarf: "#f0d36a", hat: 0, item: "telescope" },
+  sseom: { skin: "#fbd5b0", hair: "#f08a5d", hairStyle: 3, outfit: 5, coat: "#d8323f", scarf: "#ffd45a", hat: 4, item: "ticket" },
+  choeae: { skin: "#ffe6cf", hair: "#c2413b", hairStyle: 4, outfit: 1, coat: "#f2b8c6", scarf: "#7a5ab8", hat: 5, acc: "#e86a8a", item: "lightstick" },
+  honja: { skin: "#eebd92", hair: "#2f8a6a", hairStyle: 2, bangs: 1, outfit: 2, coat: "#8a6a4a", trim: "#fdf6ee", scarf: "#f08a3c", hat: 0, item: "mug" },
+  gwichan: { skin: "#fbd5b0", hair: "#cfc8dc", hairStyle: 0, outfit: 0, coat: "#5a4a6a", scarf: "#5bc8c0", hat: 1, acc: "#5b8def", item: "zzz", sleepy: true },
+  moreu: { skin: "#ffe6cf", hair: "#6b4226", hairStyle: 0, bangs: 2, outfit: 3, coat: "#8a6a4a", scarf: "#d8323f", hat: 0, item: "magnifier" },
+};
+
+function drawNpc(room: string, frame: 0 | 1 | 2) {
+  const spec = NPC_LOOKS[room];
+  const base = chibiLook(room.length * 977);
+  if (!spec) return drawChibiLook(base, 0, { blink: frame === 2 });
+  const { item, sleepy, ...look } = spec;
+  return drawChibiLook({ ...base, trim: "#fdf6ee", glasses: false, ...look }, 0, { blink: sleepy || frame === 2, item });
 }
 
 /** 광장 그림. 소품·노엘은 팀원 버전과 같은 그림이고, 주민은 우리가 새로 그린 2등신 캐릭터다. 캔버스를 쓰므로 브라우저에서(렌더할 때) 불러야 한다. */
@@ -979,6 +1108,8 @@ export const TEAM = {
   /** 주민: 생김새·옷·목도리는 번호마다 다르다. frame 0 서 있기, 1·2 걷기 */
   avatar: (seed: number, frame: 0 | 1 | 2) => fromCanvas(`chibi-${seed}-${frame}`, () => drawChibi(seed, frame)),
   keeper: (frame: 0 | 1 | 2) => fromCanvas(`keeper-${frame}`, () => art.keeper(frame)),
+  /** 크리스마스섬이 아닌 섬의 섬지기. frame 2면 눈을 깜빡인다 */
+  npc: (room: string, frame: 0 | 1 | 2) => fromCanvas(`npc-${room}-${frame === 2 ? 2 : 0}`, () => drawNpc(room, frame)),
   seal: (frame: 0 | 1 | 2) => fromCanvas(`seal-${frame}`, () => art.seal(frame)),
   flame: (frame: number) =>
     fromCanvas(`flame-${frame % 3}`, () =>

@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { CHRISTMAS_ID, ISLAND_BY_ID, islandColor } from "@/lib/islands";
+import { NPC_BY_ROOM, isNpcName } from "@/lib/npcs";
 import type { ChatMessage, FxPayload, MovePayload, PresenceUser } from "@/lib/world";
 import { TEAM, groundGrid, groundRects, landmarkSprite, type Sprite } from "./pixelArt";
 
@@ -32,6 +33,11 @@ function hash(s: string) {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
   return Math.abs(h);
+}
+/** 받침이 있으면 a, 없으면 b (을/를) */
+function josa(word: string, a: string, b: string) {
+  const c = word.charCodeAt(word.length - 1);
+  return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0 ? a : b;
 }
 function spawnFor(key: string) {
   const h = hash(key);
@@ -64,8 +70,8 @@ type Props = {
   moveBus: MutableRefObject<((m: MovePayload) => void) | null>;
   fxBus: MutableRefObject<((m: FxPayload) => void) | null>;
   sendFx: (m: FxPayload) => void;
-  noelName: string;
-  noelBusy: boolean;
+  /** 이 섬의 섬지기(NPC)가 대답을 만드는 중 */
+  npcBusy: boolean;
   onSend: (body: string) => void;
   /** 가까이 있는 사람(접속 키)에게만 말하기 */
   onSendNear: (body: string, keys: string[]) => void;
@@ -91,8 +97,7 @@ export default function IslandScene({
   moveBus,
   fxBus,
   sendFx,
-  noelName,
-  noelBusy,
+  npcBusy,
   onSend,
   onSendNear,
   sendMove,
@@ -104,6 +109,8 @@ export default function IslandScene({
 }: Props) {
   const island = ISLAND_BY_ID[room];
   const isHub = room === CHRISTMAS_ID;
+  /** 섬마다 한 명씩 사는 섬지기. 크리스마스섬은 노엘이다. */
+  const npc = NPC_BY_ROOM[room];
   const sceneRef = useRef<HTMLDivElement>(null);
   const wheelOut = useRef(0);
   const solidsRef = useRef<Solid[]>([]);
@@ -144,7 +151,8 @@ export default function IslandScene({
   const bubbles = useRef(new Map<string, Bubble>());
   const seenIds = useRef(new Set<string>());
   const enteredAt = useRef(0);
-  const noelPos = { x: 0.61, y: 0.6 };
+  // 크리스마스섬은 큰 트리 옆, 다른 섬은 대피소 앞마당에 서 있다
+  const npcPos = isHub ? { x: 0.61, y: 0.6 } : { x: 0.45, y: 0.625 };
   // 캐릭터 고르기: 후보 여덟 가지를 보여 주고, 마음에 드는 게 없으면 다시 뽑는다
   const [picking, setPicking] = useState(false);
   const [cands, setCands] = useState<number[]>([]);
@@ -159,13 +167,9 @@ export default function IslandScene({
     meState.current = { ...spawnFor(sessionKey + room), dir: 1, moving: false };
     target.current = null;
     setPicking(false);
-    // 섬지기 노엘은 크리스마스섬에만 있다
-    if (isHub)
-      bubbles.current.set(noelName, {
-        body: "크리스마스섬에 온 걸 환영해! 여긴 모든 섬 사람이 모이는 곳이야. 나를 부르려면 '노엘'이라고 말해 줘.",
-        at: performance.now() + 1500,
-      });
-  }, [room, sessionKey, isHub, noelName]);
+    // 섬에 들어오면 섬지기가 먼저 인사한다
+    if (npc) bubbles.current.set(npc.name, { body: npc.greet, at: performance.now() + 1500 });
+  }, [room, sessionKey, npc]);
 
   // 다른 사람 이동 수신
   useEffect(() => {
@@ -187,7 +191,7 @@ export default function IslandScene({
     balls.current.push({ id: t + Math.random(), x: m.x, y: m.y, tx: m.tx, ty: m.ty, at: t, hit: m.hit });
     if (!m.hit) return;
     splats.current.set(m.hit, t + BALL_MS);
-    if (m.hit === "noel") bubbles.current.set(noelName, { body: "앗, 차가워! ❄️ 눈싸움은 크리스마스의 꽃이지!", at: t + BALL_MS });
+    if (npc && m.hit === `npc-${room}`) bubbles.current.set(npc.name, { body: "앗, 차가워! ❄️", at: t + BALL_MS });
   }
   const launchRef = useRef(launch);
   launchRef.current = launch;
@@ -406,10 +410,10 @@ export default function IslandScene({
   const nearOn = nearMode && nearKeys.length > 0;
   const mySeed = look ?? hash(sessionKey) % 9973;
 
-  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; noel?: boolean };
+  type Actor = { key: string; x: number; y: number; dir: 1 | -1; moving: boolean; nickname: string; color: string; seed: number; mine?: boolean; npc?: boolean };
   const actors: Actor[] = [
-    ...(isHub
-      ? [{ key: "noel", ...noelPos, dir: -1 as const, moving: false, nickname: noelName, color: "#c8402f", seed: 0, noel: true }]
+    ...(npc
+      ? [{ key: `npc-${room}`, ...npcPos, dir: -1 as const, moving: false, nickname: npc.name, color: "#c8402f", seed: 0, npc: true }]
       : []),
     ...others.map((u) => {
       const r = remotes.current.get(u.key);
@@ -552,7 +556,7 @@ export default function IslandScene({
     const ry = (wPx * p.solid.d) / 2 / (dims.h * view.k) + 0.006;
     return [{ x: p.x, y: p.y - ry * 0.75, rx, ry }];
   });
-  if (isHub) solids.push({ x: noelPos.x, y: noelPos.y - 0.008, rx: 0.022, ry: 0.016 });
+  if (npc) solids.push({ x: npcPos.x, y: npcPos.y - 0.008, rx: 0.022, ry: 0.016 });
   solidsRef.current = solids;
 
   const grid = useMemo(() => groundGrid(view.aspect), [view.aspect]);
@@ -632,16 +636,17 @@ export default function IslandScene({
             className={`actor ${a.mine ? "mine" : ""}`}
             style={{ left: `${a.x * 100}%`, top: `${sy(a.y) * 100}%`, zIndex: Math.round(a.y * 1000) + 1 }}
             onPointerDown={
-              a.noel
+              a.npc && npc
                 ? (e) => {
+                    // 섬지기를 누르면 이름을 불러 말을 걸 준비를 한다
                     e.stopPropagation();
-                    setText((t) => (t.includes("노엘") ? t : `노엘, ${t}`));
+                    setText((t) => (npc.call.test(t) ? t : `${npc.name}, ${t}`));
                     inputRef.current?.focus();
                   }
                 : undefined
             }
           >
-            {say && <div className={`say ${a.noel ? "say-noel" : ""} ${say.near ? "say-near" : ""}`}>{say.near ? `🤫 ${say.body}` : say.body}</div>}
+            {say && <div className={`say ${a.npc ? "say-noel" : ""} ${say.near ? "say-near" : ""}`}>{say.near ? `🤫 ${say.body}` : say.body}</div>}
             {a.mine && nearOn && <div className="near-ring" aria-hidden />}
             {(() => {
               const em = emotes.current.get(a.key);
@@ -662,22 +667,24 @@ export default function IslandScene({
                 </>
               ) : null;
             })()}
-            {a.noel && noelBusy && <div className="say say-noel">…</div>}
+            {a.npc && npcBusy && <div className="say say-noel">…</div>}
             <img
               alt=""
               src={
-                a.noel
-                  ? TEAM.keeper(idleFrame).src
+                a.npc
+                  ? isHub
+                    ? TEAM.keeper(idleFrame).src
+                    : TEAM.npc(room, idleFrame).src
                   : TEAM.avatar(a.seed, a.moving ? walkFrame : 0).src
               }
-              className={`sprite ${a.moving ? "walk" : ""} ${a.noel ? "sprite-noel" : ""}`}
+              className={`sprite ${a.moving ? "walk" : ""} ${a.npc ? (isHub ? "sprite-noel" : "sprite-npc") : ""}`}
               style={{ transform: `scaleX(${a.dir})` }}
               draggable={false}
             />
-            <div className={`tag ${a.noel ? "tag-noel" : ""}`}>
+            <div className={`tag ${a.npc ? "tag-noel" : ""}`}>
               {/* 이름 앞 점은 그 사람이 사는 섬의 색 */}
-              {!a.noel && <span className="tag-dot" style={{ background: a.color }} aria-hidden />}
-              {a.noel ? "NOEL 섬지기" : a.nickname}
+              {!a.npc && <span className="tag-dot" style={{ background: a.color }} aria-hidden />}
+              {a.npc && npc ? (isHub ? npc.title : `${npc.name} · ${npc.title}`) : a.nickname}
             </div>
           </div>
         );
@@ -787,7 +794,7 @@ export default function IslandScene({
             log.map((m) => (
               <div key={m.id} className={`truncate ${m.to ? "text-pink-200" : ""}`}>
                 {m.to && "🤫 "}
-                <b className={!m.resident_id && m.nickname === noelName ? "text-amber-300" : m.to ? "text-pink-300" : "text-sky-200"}>
+                <b className={!m.resident_id && isNpcName(m.nickname) ? "text-amber-300" : m.to ? "text-pink-300" : "text-sky-200"}>
                   {m.nickname}
                 </b>
                 : {m.body}
@@ -826,8 +833,8 @@ export default function IslandScene({
               placeholder={
                 nearOn
                   ? `가까이 있는 ${nearKeys.length + 1}명끼리만 말하기 (기록이 남지 않아요)`
-                  : isHub
-                    ? "Enter를 눌러 말하기 ('노엘'을 부르면 대답해요)"
+                  : npc
+                    ? `Enter를 눌러 말하기 ('${npc.name}'${josa(npc.name, "을", "를")} 부르면 대답해요)`
                     : "Enter를 눌러 말하기"
               }
             />
